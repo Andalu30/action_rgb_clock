@@ -1,0 +1,53 @@
+# 04 — Prior-art claims and our options
+
+## Prior-art claims, checked
+
+| Claim (ThinkPadNL) | Verdict | Notes |
+|---|---|---|
+| Opens by lifting the front sticker → screws | ✅ confirmed | 8 screws under the sticker. See [05](05-disassembly.md). |
+| MCU M9F6820 is obscure, no usable dev environment | ⚠️ half true | Public Chinese datasheet + demos exist; tooling is closed/Windows/Chinese. See [03](03-mcu-m9f6820.md). |
+| Display is WS2812, not multiplexed | ✅ credible | Logic-analyser evidence, matches our colour test, and the MCU has a hardware WS2812 mode. |
+| 4 chains (36/32/25/20) behind R6/R1/R2/R11 | ✅ confirmed | Verified on our board, LED map included. |
+| ESP8266 3.3 V drives the chains through the original resistors | ✅ works | Out of WS2812 spec (VIH 0.7·VDD = 3.5 V), but fine in practice. Our 3.3 V data works too, without resistors. See [06](06-led-conversion.md). |
+| "2× AAA also seems possible (didn't try)" | ❌ misleading | The batteries almost certainly only keep the MCU's 32 kHz RTC alive. LEDs + ESP on AAA = hours, not days. |
+| Temperature shown | ⚠️ not from the clock | Theirs comes from Home Assistant; the onboard sensor is unused. |
+| Single colour for whole display | — | A limitation of their firmware, not the hardware. |
+
+## Options
+
+### A. ESP takes over the LEDs (proven path) ← baseline
+Remove R6/R1/R2/R11 (or lift one pad each). The ESP drives the 4 chains. MCU becomes dead weight.
+- ✅ Proven, simple, full control (per-segment colour, effects, NTP, HA)
+- ❌ On its own we lose the sensors, buttons, IR remote and buzzer
+
+### B. A + ESP reads the clock's own peripherals (our extension)
+Wire the ESP to the analog/digital nodes the MCU used:
+- NTC (and LDR, if present) → ESP ADC (`ntc` + `resistance` sensors in ESPHome)
+- IR receiver output → `remote_receiver`, so the original remote keeps working
+- Buttons (4 mechanical tact switches) → GPIO `binary_sensor`
+- Buzzer → GPIO / `rtttl`
+
+Either hold the MCU in reset/unpowered or lift its pins so it doesn't fight the ESP.
+- ✅ Everything works, one brain
+- ❌ More wires; needs an ESP32 (ESP8266 has 1 ADC, few GPIO)
+- ⚠️ The ESP32-C3 has ~13 usable GPIOs: 4 LEDs + NTC + light + IR + buzzer + 4 buttons = 12. Tight; buttons can share one ADC pin via a resistor ladder.
+
+### C. Leave the MCU running, ESP as a "co-processor" (no desoldering)
+- **Read:** sniff the 4 WS2812 streams (ESP32 RMT RX) and decode what the clock *displays*, which gives the clock's own temperature reading for free.
+- **Write:** set the time by injecting remote IR codes into the IR receiver's output line.
+- ✅ Fully reversible, original behaviour kept
+- ❌ Fragile (menu navigation via IR), clunky; the original effects stay in charge
+
+### D. Reprogram the M9F6820
+- ❌ No Wi-Fi, closed toolchain, read-out protection. Curiosity only (see [03](03-mcu-m9f6820.md)).
+
+## Recommendation
+**B**, starting as **A**: get the LEDs working first (quick win, validates the LED map), then add sensors/IR/buttons one at a time.
+
+An ESP32-S3 (4 RMT TX channels) would be the cleanest board. **Decision (2026-11-27): use the ESP32-C3 mini we already have**, working around its 2 RMT TX channels.
+
+## Decision: ESP32-C3, chains joined in pairs
+
+The C3 has 2 RMT TX channels for 4 chains, and ESPHome's maintained `esp32_rmt_led_strip` needs one per data line. So: one jumper per pair (Mon DOUT → R1 data, 8B DOUT → R11 data), 2 wires from the ESP, the stock driver for both chains. How: [06](06-led-conversion.md). (We first tried custom drivers to drive 4 wires; see [our build](our-build.md) for why that was a dead end.)
+
+- **C3 gotchas:** no LED data on strapping pins 2/8/9 or GPIO21 (boot log); ADC only on GPIO0–4 with Wi-Fi (NTC + light sensor); flash once over USB, then OTA; after OTA wait ~1 min before power-cycling (rollback).

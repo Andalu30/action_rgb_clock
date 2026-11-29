@@ -1,0 +1,9 @@
+secrets.yaml
+firmware/esphome/.esphome/
+__pycache__/
+*.pyc
+
+# original photos (contain GPS/EXIF), only sanitised copies are committed
+hardware/photos/raw/
+# raw tool output (kernel logs list other USB devices and their serials)
+captures/

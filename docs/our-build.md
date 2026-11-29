@@ -1,0 +1,58 @@
+# Our build: quirks and detours
+
+What happened converting *our* unit, kept apart from the research (01–05) and the [conversion guide](06-led-conversion.md) on purpose. Read this if your build misbehaves, or to see what not to do.
+
+## Our unit
+
+| | |
+|---|---|
+| Clock | order no. PODK1085520, PCB EM3244 VER:1.2 (2026.01.29) |
+| Board | ESP32-C3 "Super Mini" (C3FH4, 4 MB flash, native USB): on hand, not chosen. An ESP32-S3 would have saved the jumpers. |
+| ESPHome | 2026.11.1, ESP-IDF |
+
+## Quirks of this unit
+
+| Quirk | Effect | Fix |
+|---|---|---|
+| **Minutes (R1) and temperature (R11) chains had no continuity to ground.** Cause unknown: factory or our rework. | Without ground, those LEDs returned current through their data lines: garbled data, the *other* chains scrambled too, worse with brightness, frozen until a power cycle, ESP brownouts. Looked exactly like a software problem. | Ground restored. Found only after the jumpers went in, by checking continuity. |
+| **Temperature hundreds "1" removed** (5B and 5C, R11 #0/#1). 5B's input got shorted to ground while fixing the above. | Chain B is 43 LEDs instead of 45; the "1" (only needed at 100°+) can't light. | Jumper from 8B feeds the third temperature LED. Firmware: `temp_hundreds_removed: "2"`, `chain_b_leds: "43"`. |
+| R6 pad lifted during an early rework. | None now; hours work. | — |
+| GPIO6/GPIO7 carried minutes/temperature data in the earlier 4-wire wiring. | None: the jumpers feed those chains now. | Firmware holds GPIO6/7 low as spare pins. |
+
+## Detours, and what they taught us
+
+All of these were chasing the missing ground without knowing it.
+
+1. **`neopixelbus`, 2 chains on RMT + 2 bit-banged:** doesn't compile on ESPHome 2026.11, deprecated on ESP32.
+2. **Our own driver (`split_led_strip`)**: one ESPHome light = an RMT chain followed by a bit-banged chain, so 4 data wires from the C3. Clean at low brightness; at higher brightness garbage that often froze until a power cycle. We fixed real but minor things along the way (Wi-Fi interrupt latency, a stuck-update bug, periodic full re-sends), none of which touched the actual cause.
+3. **Series resistors, weaker pad drive:** worse. Confounded by rework damage, so this says little about resistors in general.
+4. **74AHCT125 level shifter:** designed with a full wiring guide, never built. Not needed.
+5. **The brightness cap was wrong:** `color_correct` 30 % is applied before gamma, so "100 %" was ~3.4 %. Every failure so far had happened at about 0.1 A.
+6. **Driver rewrites** (ESPHome's timing, switching one RMT channel between two pins): hours broke outright.
+7. **Restart with ESPHome's own driver only, one change at a time.** Hours + date alone: fine. Adding the minutes/temperature lines by *any* means, including ESPHome's own driver on those two alone: broken. That pointed at those two chains, not the code.
+8. **Jumpers** (the plan we'd dropped early because the pads are small): everything scrambled and the ESP dropped off Wi-Fi. That symptom, power collapsing rather than data going wrong, led to the continuity check and the missing ground.
+
+**Lessons**
+
+- **Check power and ground continuity on every chain before writing any driver code.** A floating ground looks like a timing, level or interrupt problem.
+- **Use maintained components.** A custom driver turns every hardware fault into a plausible software theory.
+- **Change one thing at a time, and test it on the hardware** before the next.
+- A tiny reference firmware with only the stock driver is the best A/B tool there is.
+
+## Timeline
+
+**2026-11-27**
+
+- USB: no enumeration with three cables, one verified on a phone. Power-only ([01](01-usb-investigation.md)).
+- Product identified from the box label; prior art found ([02](02-prior-art.md)); MCU researched ([03](03-mcu-m9f6820.md)).
+- Opened ([05](05-disassembly.md)): 8 front screws under the sticker, PCB out, every peripheral found, photos.
+- C3 flashed over USB, then OTA. R6/R1/R2/R11 removed, ESP wired to all four pads. LED map verified (hour-tens e/f swapped vs prior art). Basic NTP clock.
+- Detours 1–6 above.
+
+**2026-11-28**
+
+- Detour 7: restart, step by step. Jumpers fitted (detour 8).
+- **Missing ground on the minutes/temperature chains found and fixed.** 5B/5C removed. All four rows running on ESPHome's own driver.
+- Docs cleaned up.
+- Firmware rework: Live/Test/Off modes, screen presets + custom layout, 7-segment text, effects, timezones, Home Assistant actions, countdown. **Calm refresh** (send a chain only when it changes) visibly cut the flicker, so it became the default, per chain. Found that the clock had been showing **UTC**: ESPHome 2026 no longer sets libc's `TZ` on the ESP32, so our `localtime_r()` ignored the timezone. Now uses ESPHome's own `epoch_to_local_tm()`.
+- Per-chain refresh (*Calm digits, fast rows* for milliseconds), `ntp` on the date row while syncing, NTP server settable from Home Assistant, timezone on the date row. Added to an ESPHome dashboard on another subnet (`use_address` + fixed DHCP lease).

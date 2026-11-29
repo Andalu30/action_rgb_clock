@@ -1,0 +1,794 @@
+# ESPHome firmware for the Action "RGB Digital Wall Clock" on an ESP32-C3.
+#
+# LED chains joined in pairs with a jumper each, so the C3's 2 RMT channels drive
+# all 4 with ESPHome's own esp32_rmt_led_strip (no LED driver code of ours):
+#   chain A, GPIO10: R6 (hours, PM, weekdays; 36) -> jumper Mon DOUT -> R1 (minutes; 32)
+#   chain B, GPIO5:  R2 (date row; 25)            -> jumper 8B DOUT  -> R11 (temperature; 20)
+# Wiring: docs/06-led-conversion.md. Display engine: ledclock.h. Every 20 ms the
+# selected mode is drawn; each chain is sent every time (Smooth) or only when it changes (Calm).
+#
+# Modes: Live (always at boot) | Test | Off.
+#   Live: a Screen preset (Clock, Clock + temperature, Precise, Seconds, Minimal) or
+#         Custom: choose what the big digits, date row and small row show. Effects,
+#         custom text, messages from Home Assistant, timezone, 12/24 h, °C/°F.
+#   Test: Alive check, Colour cycle, Find LED (see docs/06-led-conversion.md).
+#   Countdown: set minutes/seconds, Start/Pause/Reset (or the start_countdown action);
+#         starting switches to the Countdown screen, Reset (or 1 min after 0) switches back.
+# Home Assistant actions: esphome.ledclock_show_message(message, seconds),
+#   esphome.ledclock_set_temperature(celsius), esphome.ledclock_start_countdown(seconds).
+# Home Assistant event when a countdown reaches 0: esphome.ledclock_countdown_done.
+#
+# Flash: esphome run ledclock.yaml --device <ip>      (first time: --device /dev/ttyACM0)
+# After an OTA update, leave it powered ~1 min (boot validation) before power-cycling.
+
+substitutions:
+  name: ledclock
+  # Avoid strapping pins 2/8/9, GPIO21 (U0TXD, boot log) and GPIO0-4 (the
+  # only ADC1 pins: reserved for the NTC + light sensor).
+  pin_a: GPIO10     # -> R6 pad, LED side (chain A)
+  pin_b: GPIO5      # -> R2 pad, LED side (chain B)
+  # Our unit only (docs/our-build.md): the temperature hundreds "1" (5B, 5C =
+  # R11 #0/#1) is removed, so chain B is 2 LEDs short. Intact board: "0" and "45".
+  temp_hundreds_removed: "2"
+  chain_b_leds: "43"
+
+esphome:
+  name: ${name}
+  friendly_name: LED clock
+  includes:
+    - ledclock.h
+  on_boot:
+    priority: -100   # after every component's setup, restored settings included
+    then:
+      - lambda: |-
+          ledclock::apply_timezone(id(sel_tz).active_index().value_or(0));
+          if (!id(txt_ntp).state.empty())
+            ESP_LOGI("ntp", "NTP server: %s", ledclock::apply_ntp_server(id(txt_ntp).state));
+          id(g_ready) = true;
+
+esp32:
+  board: esp32-c3-devkitm-1
+  variant: esp32c3
+  framework:
+    type: esp-idf
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:                   # fallback hotspot if Wi-Fi fails
+    ssid: ledclock
+    password: !secret fallback_password
+
+captive_portal:
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+api:
+  reboot_timeout: 0s    # don't reboot when Home Assistant isn't there
+  homeassistant_services: true   # lets the clock fire esphome.ledclock_countdown_done
+  actions:
+    - action: show_message
+      variables: {message: string, seconds: int}
+      then:
+        - script.execute:
+            id: show_msg
+            text: !lambda 'return message;'
+            seconds: !lambda 'return seconds;'
+    - action: set_temperature
+      variables: {celsius: float}
+      then:
+        - lambda: |-
+            id(g_temp) = celsius;
+            id(g_temp_at) = std::max<uint32_t>(1, millis());
+    - action: start_countdown
+      variables: {seconds: int}
+      then:
+        - lambda: 'ledclock::countdown().start(millis(), (uint32_t) std::max<int32_t>(0, seconds) * 1000u);'
+        - script.execute: countdown_show
+
+web_server:
+  port: 80
+  version: 3
+  sorting_groups:
+    - {id: grp_display, name: "Display", sorting_weight: 1}
+    - {id: grp_layout, name: "Layout (Screen: Custom)", sorting_weight: 2}
+    - {id: grp_countdown, name: "Countdown", sorting_weight: 2.5}
+    - {id: grp_effects, name: "Colours and effects", sorting_weight: 3}
+    - {id: grp_clock, name: "Clock", sorting_weight: 4}
+    - {id: grp_test, name: "Test", sorting_weight: 5}
+    - {id: grp_diag, name: "Diagnostics", sorting_weight: 6}
+
+time:
+  - platform: sntp
+    id: sntp_time
+    timezone: Europe/Madrid   # boot default; the Timezone select takes over at boot
+    on_time_sync:
+      - lambda: 'id(ts_last_sync).publish_state(id(sntp_time).now().strftime("%Y-%m-%d %H:%M:%S"));'
+    # The "NTP server" text entity can replace the first one at runtime (the others stay as fallbacks).
+    servers:
+      - 0.es.pool.ntp.org
+      - 1.es.pool.ntp.org
+      - time.cloudflare.com
+
+globals:
+  - {id: g_ready, type: bool, initial_value: 'false'}      # boot done: react to setting changes
+  - {id: g_applying, type: bool, initial_value: 'false'}   # a Screen preset is being applied
+  - {id: g_msg, type: std::string, initial_value: '""'}    # message on the big digits
+  - {id: g_msg_start, type: uint32_t, initial_value: '0'}
+  - {id: g_msg_until, type: uint32_t, initial_value: '0'}
+  - {id: g_temp, type: float, initial_value: 'NAN'}        # from Home Assistant, °C
+  - {id: g_temp_at, type: uint32_t, initial_value: '0'}    # when it arrived (0 = never)
+  - {id: g_text_since, type: uint32_t, initial_value: '0'} # custom text changed (scroll start)
+  # Screen before a countdown switched to the Countdown screen (-1 = nothing to restore)
+  - {id: g_prev_screen, type: int, initial_value: '-1'}
+  - {id: g_prev_big, type: int, initial_value: '0'}
+  - {id: g_prev_date, type: int, initial_value: '0'}
+  - {id: g_prev_small, type: int, initial_value: '0'}
+  - {id: g_prev_weekday, type: bool, initial_value: 'true'}
+
+script:
+  # Show a message on the big digits for `seconds` (at least one full scroll).
+  - id: show_msg
+    mode: restart
+    parameters: {text: string, seconds: int}
+    then:
+      - lambda: |-
+          const uint32_t pass = (ledclock::to_glyphs(text).size() + 4) * ledclock::SCROLL_MS;
+          id(g_msg) = text;
+          id(g_msg_start) = millis();
+          id(g_msg_until) = millis() + std::max<uint32_t>(pass, std::max(0, seconds) * 1000);
+  # A layout setting changed by hand: if it no longer matches the Screen preset, Screen = Custom.
+  - id: check_screen
+    then:
+      - lambda: |-
+          using namespace ledclock;
+          if (!id(g_ready) || id(g_applying)) return;
+          const int i = id(sel_screen).active_index().value_or(N_PRESETS);
+          if (i >= N_PRESETS) return;
+          const auto &p = PRESETS[i];
+          if (id(sel_big).active_index().value_or(0) != p.big || id(sel_date).active_index().value_or(0) != p.date ||
+              id(sel_small).active_index().value_or(0) != p.small || id(sw_weekday).state != p.weekday)
+            id(sel_screen).make_call().set_index(N_PRESETS).perform();
+  # Countdown started: show it, remembering the current screen (unless it already shows one).
+  - id: countdown_show
+    then:
+      - lambda: |-
+          using namespace ledclock;
+          if (id(sel_big).active_index().value_or(0) == BIG_COUNTDOWN) return;
+          id(g_prev_screen) = id(sel_screen).active_index().value_or(0);
+          id(g_prev_big) = id(sel_big).active_index().value_or(0);
+          id(g_prev_date) = id(sel_date).active_index().value_or(0);
+          id(g_prev_small) = id(sel_small).active_index().value_or(0);
+          id(g_prev_weekday) = id(sw_weekday).state;
+          id(sel_screen).make_call().set_index(PRESET_COUNTDOWN).perform();
+  # Back to the screen from before the countdown, if it switched.
+  - id: countdown_restore
+    then:
+      - lambda: |-
+          using namespace ledclock;
+          const int prev = id(g_prev_screen);
+          if (prev < 0) return;
+          id(g_prev_screen) = -1;
+          if (prev < N_PRESETS) {   // a preset: selecting it sets the areas
+            id(sel_screen).make_call().set_index(prev).perform();
+            return;
+          }
+          id(g_applying) = true;    // Custom: put its areas back
+          id(sel_screen).make_call().set_index(N_PRESETS).perform();
+          id(sel_big).make_call().set_index(id(g_prev_big)).perform();
+          id(sel_date).make_call().set_index(id(g_prev_date)).perform();
+          id(sel_small).make_call().set_index(id(g_prev_small)).perform();
+          if (id(g_prev_weekday)) id(sw_weekday).turn_on(); else id(sw_weekday).turn_off();
+          id(g_applying) = false;
+  - id: countdown_done
+    then:
+      - homeassistant.event:
+          event: esphome.ledclock_countdown_done
+
+output:
+  # Spare pins, held low: on our unit they carried R1/R11 data in an earlier wiring.
+  - {platform: gpio, id: spare_6, pin: GPIO6}
+  - {platform: gpio, id: spare_7, pin: GPIO7}
+  # Virtual outputs behind the Display and Accent lights (they only hold colours).
+  - {platform: template, id: out_r, type: float, write_action: [lambda: '']}
+  - {platform: template, id: out_g, type: float, write_action: [lambda: '']}
+  - {platform: template, id: out_b, type: float, write_action: [lambda: '']}
+  - {platform: template, id: acc_r, type: float, write_action: [lambda: '']}
+  - {platform: template, id: acc_g, type: float, write_action: [lambda: '']}
+  - {platform: template, id: acc_b, type: float, write_action: [lambda: '']}
+
+light:
+  - platform: rgb
+    id: display_light
+    name: Display
+    icon: mdi:clock-digital
+    red: out_r
+    green: out_g
+    blue: out_b
+    gamma_correct: 1.0
+    default_transition_length: 300ms
+    restore_mode: RESTORE_DEFAULT_ON
+    initial_state: {state: true, red: 100%, green: 100%, blue: 100%, brightness: 30%}
+    web_server: {sorting_group_id: grp_display, sorting_weight: 1}
+  - platform: rgb
+    id: accent_light
+    name: Accent colour
+    icon: mdi:palette
+    red: acc_r
+    green: acc_g
+    blue: acc_b
+    gamma_correct: 1.0
+    restore_mode: RESTORE_DEFAULT_ON
+    initial_state: {state: true, red: 0%, green: 40%, blue: 100%}
+    web_server: {sorting_group_id: grp_effects, sorting_weight: 3}
+
+  # The LED chains: ESPHome's own driver. Internal, on but black (no boot flash);
+  # the 20 ms interval below draws into them. Current-limited for the 2 A supply.
+  - platform: esp32_rmt_led_strip
+    id: strip_a
+    name: Chain A (R6 + R1)
+    internal: true
+    pin: ${pin_a}
+    num_leds: 68
+    chipset: WS2812
+    channel_colors: GRB
+    rmt_symbols: 48       # C3: 2 TX channels x 48 symbols
+    default_transition_length: 0s
+    initial_state: {state: true, red: 0%, green: 0%, blue: 0%}
+    power_estimation: {max_current_ma: 900}
+  - platform: esp32_rmt_led_strip
+    id: strip_b
+    name: Chain B (R2 + R11)
+    internal: true
+    pin: ${pin_b}
+    num_leds: ${chain_b_leds}   # 25 date row + 20 temperature row (minus removed LEDs)
+    chipset: WS2812
+    channel_colors: GRB
+    rmt_symbols: 48
+    default_transition_length: 0s
+    initial_state: {state: true, red: 0%, green: 0%, blue: 0%}
+    power_estimation: {max_current_ma: 500}
+
+text:
+  - platform: template
+    id: txt_custom
+    name: Custom text
+    icon: mdi:form-textbox
+    mode: text
+    max_length: 40
+    optimistic: true
+    restore_value: true
+    initial_value: "HELLO"
+    on_value: [lambda: 'id(g_text_since) = millis();']
+    web_server: {sorting_group_id: grp_display, sorting_weight: 4}
+  - platform: template
+    id: txt_ntp
+    name: NTP server
+    icon: mdi:server-network
+    entity_category: config
+    mode: text
+    max_length: 63
+    optimistic: true
+    restore_value: true
+    initial_value: ""        # empty = the servers in this file
+    on_value:
+      - lambda: |-
+          if (id(g_ready))
+            ESP_LOGI("ntp", "NTP server: %s", ledclock::apply_ntp_server(x));
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 5}
+
+select:
+  # ---------------------------------------------------------------- display
+  - platform: template
+    id: sel_mode
+    name: Mode
+    icon: mdi:power-settings
+    optimistic: true
+    options: ["Live", "Test", "Off"]
+    initial_option: "Live"                   # not restored: always Live at boot
+    web_server: {sorting_group_id: grp_display, sorting_weight: 2}
+  - platform: template
+    id: sel_screen
+    name: Screen
+    icon: mdi:view-dashboard
+    optimistic: true
+    restore_value: true
+    # Order = ledclock::PRESETS, then Custom.
+    options: ["Clock", "Clock + temperature", "Precise", "Seconds", "Minimal", "Countdown", "Custom"]
+    initial_option: "Clock"
+    on_value:
+      - lambda: |-
+          using namespace ledclock;
+          if (!id(g_ready)) return;
+          if ((int) i >= N_PRESETS) return;   // i = selected index. Custom: keep the area settings
+          const auto &p = PRESETS[i];
+          id(g_applying) = true;
+          id(sel_big).make_call().set_index(p.big).perform();
+          id(sel_date).make_call().set_index(p.date).perform();
+          id(sel_small).make_call().set_index(p.small).perform();
+          if (p.weekday) id(sw_weekday).turn_on(); else id(sw_weekday).turn_off();
+          id(g_applying) = false;
+    web_server: {sorting_group_id: grp_display, sorting_weight: 3}
+
+  # ---------------------------------------------------------------- layout (order = ledclock.h enums)
+  - platform: template
+    id: sel_big
+    name: Big digits
+    icon: mdi:numeric
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Time", "Minutes:seconds", "Countdown", "Date (day month)", "Temperature", "Custom text", "Off"]
+    initial_option: "Time"
+    on_value: [script.execute: check_screen]
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 1}
+  - platform: template
+    id: sel_date
+    name: Date row
+    icon: mdi:calendar
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    # Timezone is last so saved choices (stored by position) keep their meaning.
+    options: ["Date (month day)", "Seconds", "Milliseconds", "Temperature", "Custom text", "Off", "Timezone"]
+    initial_option: "Date (month day)"
+    on_value: [script.execute: check_screen]
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 2}
+  - platform: template
+    id: sel_small
+    name: Small row
+    icon: mdi:thermometer
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Temperature", "Seconds", "Custom text", "Off"]
+    initial_option: "Seconds"
+    on_value: [script.execute: check_screen]
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 3}
+  - platform: template
+    id: sel_colon
+    name: Colon
+    icon: mdi:dots-vertical
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Blink", "On", "Off"]
+    initial_option: "Blink"
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 5}
+  - platform: template
+    id: sel_dst_icon
+    name: DST icon
+    icon: mdi:weather-sunny
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Off", "Daylight saving", "Time synced"]
+    initial_option: "Time synced"
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 8}
+
+  # ---------------------------------------------------------------- effects
+  - platform: template
+    id: sel_effect
+    name: Effect
+    icon: mdi:auto-fix
+    optimistic: true
+    restore_value: true
+    options: ["Solid", "Rainbow", "Rainbow wave", "Gradient", "Breathe", "Twinkle"]
+    initial_option: "Solid"
+    web_server: {sorting_group_id: grp_effects, sorting_weight: 1}
+  - platform: template
+    id: sel_refresh
+    name: Refresh
+    icon: mdi:refresh
+    optimistic: true
+    restore_value: true
+    # Per chain (big digits = chain A, date + small rows = chain B):
+    # Calm: send a chain only when it changes (max 4/s) + every 10 s: least flicker.
+    # Calm digits, fast rows: big digits Calm, rows on every change (for milliseconds).
+    # Smooth: every 20 ms (a glitch heals within 20 ms; animated effects at full rate).
+    options: ["Smooth", "Calm", "Calm digits, fast rows"]
+    initial_option: "Calm"
+    web_server: {sorting_group_id: grp_display, sorting_weight: 3.5}
+
+  # ---------------------------------------------------------------- clock
+  - platform: template
+    id: sel_tz
+    name: Timezone
+    icon: mdi:earth
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    # Order = ledclock::timezone_preset()
+    options:
+      - "Europe/Madrid, Paris, Berlin (CET)"
+      - "Europe/London, Dublin (GMT)"
+      - "Europe/Lisbon, Canary Islands (WET)"
+      - "Europe/Athens, Helsinki (EET)"
+      - "UTC"
+      - "America/New York (ET)"
+      - "America/Chicago (CT)"
+      - "America/Denver (MT)"
+      - "America/Los Angeles (PT)"
+      - "Asia/Tokyo (JST)"
+      - "Australia/Sydney (AET)"
+    initial_option: "Europe/Madrid, Paris, Berlin (CET)"
+    on_value:
+      - if:
+          condition:
+            lambda: 'return id(g_ready);'
+          then:
+            - script.execute:
+                id: show_msg
+                text: !lambda 'return ledclock::apply_timezone(id(sel_tz).active_index().value_or(0));'
+                seconds: 3
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 1}
+  - platform: template
+    id: sel_unit
+    name: Temperature unit
+    icon: mdi:temperature-celsius
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["°C", "°F"]
+    initial_option: "°C"
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 4}
+
+  # ---------------------------------------------------------------- test
+  - platform: template
+    id: sel_test
+    name: Test pattern
+    icon: mdi:test-tube
+    entity_category: config
+    optimistic: true
+    options: ["Alive check", "Colour cycle", "Find LED"]
+    initial_option: "Alive check"
+    web_server: {sorting_group_id: grp_test, sorting_weight: 1}
+  - platform: template
+    id: sel_chain
+    name: Find LED chain
+    entity_category: config
+    optimistic: true
+    options: ["A (R6 + R1)", "B (R2 + R11)"]
+    initial_option: "A (R6 + R1)"
+    web_server: {sorting_group_id: grp_test, sorting_weight: 2}
+
+switch:
+  - platform: template
+    id: sw_weekday
+    name: Weekday LEDs
+    icon: mdi:calendar-week
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    on_turn_on: [script.execute: check_screen]
+    on_turn_off: [script.execute: check_screen]
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 4}
+  - platform: template
+    id: sw_alarm1
+    name: Alarm 1 icon
+    icon: mdi:alarm
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 9}
+  - platform: template
+    id: sw_alarm2
+    name: Alarm 2 icon
+    icon: mdi:alarm
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 10}
+  - platform: template
+    id: sw_accent_icons
+    name: Accent colour on icons
+    icon: mdi:palette-swatch
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: grp_effects, sorting_weight: 4}
+  - platform: template
+    id: sw_12h
+    name: 12-hour clock
+    icon: mdi:hours-12
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 2}
+  - platform: template
+    id: sw_leading_zero
+    name: Leading zero
+    icon: mdi:numeric-0
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 3}
+
+number:
+  - platform: template
+    id: n_cd_min
+    name: Countdown minutes
+    icon: mdi:timer-outline
+    optimistic: true
+    restore_value: true
+    mode: box
+    min_value: 0
+    max_value: 5999
+    step: 1
+    initial_value: 5
+    web_server: {sorting_group_id: grp_countdown, sorting_weight: 1}
+  - platform: template
+    id: n_cd_sec
+    name: Countdown seconds
+    icon: mdi:timer-outline
+    optimistic: true
+    restore_value: true
+    mode: box
+    min_value: 0
+    max_value: 59
+    step: 1
+    initial_value: 0
+    web_server: {sorting_group_id: grp_countdown, sorting_weight: 2}
+  - platform: template
+    id: n_speed
+    name: Effect speed
+    icon: mdi:speedometer
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    min_value: 1
+    max_value: 10
+    step: 1
+    initial_value: 4
+    web_server: {sorting_group_id: grp_effects, sorting_weight: 2}
+  - platform: template
+    id: n_index
+    name: Find LED index
+    entity_category: config
+    optimistic: true
+    min_value: 0
+    max_value: 67
+    step: 1
+    initial_value: 0
+    web_server: {sorting_group_id: grp_test, sorting_weight: 3}
+
+button:
+  - platform: template
+    name: Countdown start
+    icon: mdi:play
+    on_press:
+      - lambda: |-
+          auto &c = ledclock::countdown();
+          if (c.state == ledclock::Countdown::PAUSED)
+            c.resume(millis());
+          else if (c.state != ledclock::Countdown::RUNNING)
+            c.start(millis(), ((uint32_t) id(n_cd_min).state * 60 + (uint32_t) id(n_cd_sec).state) * 1000);
+      - script.execute: countdown_show
+    web_server: {sorting_group_id: grp_countdown, sorting_weight: 3}
+  - platform: template
+    name: Countdown pause
+    icon: mdi:pause
+    on_press:
+      - lambda: 'ledclock::countdown().pause(millis());'
+    web_server: {sorting_group_id: grp_countdown, sorting_weight: 4}
+  - platform: template
+    name: Countdown reset
+    icon: mdi:stop
+    on_press:
+      - lambda: 'ledclock::countdown().reset();'
+      - script.execute: countdown_restore
+    web_server: {sorting_group_id: grp_countdown, sorting_weight: 5}
+  - platform: template
+    name: Show IP address
+    icon: mdi:ip-network
+    on_press:
+      - script.execute:
+          id: show_msg
+          text: !lambda 'return "IP " + id(ip_addr).state;'
+          seconds: 0
+    web_server: {sorting_group_id: grp_display, sorting_weight: 5}
+  - platform: template
+    name: Find LED next
+    entity_category: config
+    on_press:
+      - number.increment: {id: n_index, cycle: true}
+    web_server: {sorting_group_id: grp_test, sorting_weight: 4}
+  - platform: template
+    name: Find LED prev
+    entity_category: config
+    on_press:
+      - number.decrement: {id: n_index, cycle: true}
+    web_server: {sorting_group_id: grp_test, sorting_weight: 5}
+  - platform: template
+    name: Sync time now
+    icon: mdi:clock-check
+    entity_category: config
+    on_press:
+      - lambda: 'ESP_LOGI("ntp", "Resync with %s", ledclock::apply_ntp_server(id(txt_ntp).state));'
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 6}
+  - platform: restart
+    name: Restart
+    web_server: {sorting_group_id: grp_diag, sorting_weight: 9}
+
+# Reset reason: tells a brownout (supply sagging) from a power cycle or a crash.
+debug:
+  update_interval: 10s
+
+text_sensor:
+  - platform: debug
+    reset_reason:
+      name: Reset reason
+      web_server: {sorting_group_id: grp_diag, sorting_weight: 3}
+  - platform: wifi_info
+    ip_address:
+      id: ip_addr
+      name: IP address
+      web_server: {sorting_group_id: grp_diag, sorting_weight: 4}
+  - platform: template
+    id: ts_last_sync
+    name: Last time sync
+    icon: mdi:clock-check-outline
+    entity_category: diagnostic
+    update_interval: never
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 7}
+  - platform: template
+    id: ts_countdown
+    name: Countdown state
+    icon: mdi:timer-sand
+    update_interval: never
+    web_server: {sorting_group_id: grp_countdown, sorting_weight: 6}
+  - platform: template
+    id: ts_lit
+    name: Find LED lit
+    entity_category: diagnostic
+    update_interval: never
+    web_server: {sorting_group_id: grp_test, sorting_weight: 6}
+
+sensor:
+  - platform: uptime
+    name: Uptime
+    update_interval: 30s
+    web_server: {sorting_group_id: grp_diag, sorting_weight: 1}
+  - platform: wifi_signal
+    name: Wi-Fi signal
+    update_interval: 30s
+    web_server: {sorting_group_id: grp_diag, sorting_weight: 2}
+  # What the clock shows as temperature (from set_temperature; unknown after 30 min without one).
+  - platform: template
+    name: Shown temperature
+    unit_of_measurement: "°C"
+    device_class: temperature
+    entity_category: diagnostic
+    accuracy_decimals: 1
+    update_interval: 30s
+    lambda: |-
+      if (id(g_temp_at) == 0 || millis() - id(g_temp_at) > 30 * 60 * 1000) return NAN;
+      return id(g_temp);
+    web_server: {sorting_group_id: grp_diag, sorting_weight: 5}
+
+interval:
+  - interval: 20ms
+    then:
+      - lambda: |-
+          using namespace ledclock;
+          enum { MODE_LIVE, MODE_TEST, MODE_OFF };
+          enum { TEST_ALIVE, TEST_COLOURS, TEST_FIND };
+          static Frame fa(NA), fb(NB), sent_a(NA), sent_b(NB);
+          static Canvas cv;
+          static uint32_t last_a = 0, last_b = 0, full_a = 0, full_b = 0;
+          const uint32_t now = millis();
+          const int mode = (int) id(sel_mode).active_index().value_or(MODE_LIVE);
+
+          // Countdown: runs in every mode; event at 0, back to the old screen a minute later.
+          auto &cd = countdown();
+          if (cd.tick(now))
+            id(countdown_done).execute();
+          if (cd.state == Countdown::DONE && now - cd.done_ms >= COUNTDOWN_BLINK_MS && id(g_prev_screen) >= 0) {
+            cd.reset();
+            id(countdown_restore).execute();
+          }
+          if (id(ts_countdown).state != cd.name())
+            id(ts_countdown).publish_state(cd.name());
+
+          // Display light: colour x brightness, and brightness alone (0 when off)
+          float r, g, bl;
+          id(display_light).current_values_as_rgb(&r, &g, &bl);
+          const Color c((uint8_t) (r * 255), (uint8_t) (g * 255), (uint8_t) (bl * 255));
+          const auto &dv = id(display_light).current_values;
+          const uint8_t level = (uint8_t) (255 * dv.get_state() * dv.get_brightness());
+          enum { REFRESH_SMOOTH, REFRESH_CALM, REFRESH_CALM_DIGITS };
+          int refresh = REFRESH_SMOOTH;   // test patterns and Off: always smooth
+
+          if (mode == MODE_LIVE) {
+            if (!id(g_msg).empty() && (int32_t) (now - id(g_msg_until)) >= 0)
+              id(g_msg).clear();
+            Settings s;
+            s.big = id(sel_big).active_index().value_or(BIG_TIME);
+            s.date = id(sel_date).active_index().value_or(DATE_DATE);
+            s.small = id(sel_small).active_index().value_or(SMALL_SECONDS);
+            s.colon = id(sel_colon).active_index().value_or(COLON_BLINK);
+            s.dst_icon = id(sel_dst_icon).active_index().value_or(DSTICON_OFF);
+            s.weekday = id(sw_weekday).state;
+            s.h12 = id(sw_12h).state;
+            s.leading_zero = id(sw_leading_zero).state;
+            s.fahrenheit = id(sel_unit).active_index().value_or(0) == 1;
+            s.alarm1 = id(sw_alarm1).state;
+            s.alarm2 = id(sw_alarm2).state;
+            s.text = id(txt_custom).state;
+            s.timezone = id(sel_tz).active_index().value_or(0);
+            s.countdown_ms = ((uint32_t) id(n_cd_min).state * 60 + (uint32_t) id(n_cd_sec).state) * 1000;
+            Status st;
+            st.temp_valid = id(g_temp_at) != 0 && now - id(g_temp_at) <= 30 * 60 * 1000 && !std::isnan(id(g_temp));
+            st.temp_c = id(g_temp);
+            st.message = id(g_msg);
+            st.message_age = now - id(g_msg_start);
+            st.text_age = now - id(g_text_since);
+            render_live(cv, s, st, id(sntp_time).now().is_valid());
+
+            Look L;
+            L.effect = id(sel_effect).active_index().value_or(E_SOLID);
+            L.speed = std::max(1, (int) id(n_speed).state);
+            L.main = c;
+            L.level = level;
+            const auto &av = id(accent_light).current_values;   // its colour, at the Display brightness
+            L.accent = Color((uint8_t) (av.get_red() * level), (uint8_t) (av.get_green() * level),
+                             (uint8_t) (av.get_blue() * level));
+            L.accent_icons = id(sw_accent_icons).state;
+            colourise(cv, L, fa, fb);
+            refresh = id(sel_refresh).active_index().value_or(REFRESH_CALM);
+          } else if (mode == MODE_TEST) {
+            switch (id(sel_test).active_index().value_or(TEST_ALIVE)) {
+              case TEST_ALIVE:
+                render_alive(fa, fb, c);
+                break;
+              case TEST_COLOURS:
+                render_colours(fa, fb, level);
+                break;
+              default: {   // Find LED
+                fa.clear();
+                fb.clear();
+                const int chain = (int) id(sel_chain).active_index().value_or(0);
+                const int idx = (int) id(n_index).state;
+                Frame &f = chain == 0 ? fa : fb;
+                std::string lit;
+                if (idx < f.size()) {
+                  f[idx] = c;
+                  lit = describe(chain, idx);
+                  if (chain == 1 && idx >= TEMP_HUNDREDS_TOP && idx < TEMP_HUNDREDS_TOP + ${temp_hundreds_removed})
+                    lit += " (removed)";
+                } else {
+                  lit = "index beyond chain " + std::string(chain == 0 ? "A (68 LEDs)" : "B (45 LEDs)");
+                }
+                if (id(ts_lit).state != lit)
+                  id(ts_lit).publish_state(lit);
+              }
+            }
+          } else {
+            fa.clear();
+            fb.clear();
+          }
+
+          // Each chain decides on its own (separate wires, separate RMT channels).
+          // calm = false: every frame (a glitch heals 20 ms later). calm = true: only when this
+          // chain changed and min_gap has passed, plus a full refresh every 10 s.
+          auto due = [now](const Frame &f, const Frame &sent, uint32_t &last, uint32_t &full, bool calm,
+                           uint32_t min_gap) {
+            if (calm && now - full < 10000 && (f.same_as(sent) || now - last < min_gap))
+              return false;
+            if (!calm || now - full >= 10000)
+              full = now;
+            last = now;
+            return true;
+          };
+          const bool calm = refresh != REFRESH_SMOOTH;
+          if (due(fa, sent_a, last_a, full_a, calm, 250)) {   // big digits: R6 + R1
+            sent_a = fa;
+            show(fa, 0, static_cast<Strip *>(id(strip_a).get_output()));
+          }
+          if (due(fb, sent_b, last_b, full_b, calm, refresh == REFRESH_CALM ? 250 : 0)) {   // rows: R2 + R11
+            sent_b = fb;
+            show_skipping(fb, TEMP_HUNDREDS_TOP, ${temp_hundreds_removed}, static_cast<Strip *>(id(strip_b).get_output()));
+          }
