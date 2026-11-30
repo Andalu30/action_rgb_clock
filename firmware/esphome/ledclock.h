@@ -15,6 +15,8 @@
 #include "esphome/components/time/posix_tz.h"
 #include <esp_sntp.h>
 #include <algorithm>
+#include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <string>
@@ -98,45 +100,106 @@ static const Pair *const BIG_DIGITS[4] = {HOUR_TENS, HOUR_ONES, MIN_TENS, MIN_ON
 static const uint8_t *const DATE_DIGITS[3] = {MONTH_ONES, DAY_TENS, DAY_ONES};
 static const uint8_t *const SMALL_DIGITS[2] = {TEMP_TENS, TEMP_ONES};
 
-// ---- rough horizontal position of every LED (0 = left edge, 1 = right edge), for effects
-static float XA[NA], XB[NB];
+// ---- position of every LED on the face, for effects: x (0 = left edge .. 1 = right edge) and
+// y (0 = top .. 1 = bottom). Measured from hardware/photos/front-open-annotated.jpg (2000 x 666 px)
+// in a 600 x 200 frame; editor.js draws its preview with the same numbers.
+static float XA[NA], YA[NA], XB[NB], YB[NB];
 
-inline void place(float *xs, const Pair m[7], float cx, float half) {
-  static const int8_t SIDE[7] = {0, 1, 1, 0, -1, -1, 0};  // a b c d e f g: left/right half
-  for (int s = 0; s < 7; s++)
-    xs[m[s].first] = xs[m[s].second] = cx + SIDE[s] * half;
+struct Box {
+  float x, y, w, h;  // a digit, in the 600 x 200 frame
+};
+static const Box BIG_BOX[4] = {{66, 26, 78, 148}, {156, 26, 78, 148}, {268, 26, 78, 148}, {348, 26, 78, 148}};
+static const Box DATE_BOX[3] = {{458, 114, 33, 54}, {498, 114, 33, 54}, {537, 114, 33, 54}};
+static const Box SMALL_BOX[2] = {{489, 36, 32, 50}, {525, 36, 32, 50}};
+// Centre of segments a..g inside a digit box (fractions of its width and height)
+static const float SEG_FX[7] = {0.5f, 0.92f, 0.92f, 0.5f, 0.08f, 0.08f, 0.5f};
+static const float SEG_FY[7] = {0.04f, 0.27f, 0.73f, 0.96f, 0.73f, 0.27f, 0.5f};
+
+inline void at(float *xs, float *ys, int i, float x, float y) {
+  xs[i] = x / 600.0f;
+  ys[i] = y / 200.0f;
 }
-inline void place(float *xs, const uint8_t m[7], float cx, float half) {
-  static const int8_t SIDE[7] = {0, 1, 1, 0, -1, -1, 0};
+inline void place(float *xs, float *ys, const Pair m[7], const Box &b) {
+  for (int s = 0; s < 7; s++) {
+    const float cx = b.x + SEG_FX[s] * b.w, cy = b.y + SEG_FY[s] * b.h;
+    const bool across = s == 0 || s == 3 || s == 6;  // a, d, g: the two LEDs side by side
+    at(xs, ys, m[s].first, across ? cx - b.w / 4 : cx, across ? cy : cy - b.h / 8);
+    at(xs, ys, m[s].second, across ? cx + b.w / 4 : cx, across ? cy : cy + b.h / 8);
+  }
+}
+inline void place(float *xs, float *ys, const uint8_t m[7], const Box &b) {
   for (int s = 0; s < 7; s++)
-    xs[m[s]] = cx + SIDE[s] * half;
+    at(xs, ys, m[s], b.x + SEG_FX[s] * b.w, b.y + SEG_FY[s] * b.h);
 }
 inline void init_geometry() {
   static bool done = false;
   if (done)
     return;
   done = true;
-  for (auto &x : XA) x = 0.5f;
-  for (auto &x : XB) x = 0.87f;
-  place(XA, HOUR_TENS, 0.18f, 0.025f);
-  place(XA, HOUR_ONES, 0.33f, 0.025f);
-  place(XA, MIN_TENS, 0.53f, 0.025f);
-  place(XA, MIN_ONES, 0.68f, 0.025f);
-  XA[PM] = 0.18f;
-  for (int d = 0; d < 7; d++) XA[WEEKDAY[d]] = 0.04f;
-  XA[COLON_TOP] = XA[COLON_BOTTOM] = 0.43f;
-  XA[ALARM1] = XA[ALARM2] = 0.78f;
-  XB[MONTH_TENS_TOP] = XB[MONTH_TENS_BOTTOM] = 0.77f;
-  place(XB, MONTH_ONES, 0.81f, 0.012f);
-  XB[IND_M] = 0.845f;
-  place(XB, DAY_TENS, 0.88f, 0.012f);
-  place(XB, DAY_ONES, 0.93f, 0.012f);
-  XB[IND_D] = 0.97f;
-  XB[TEMP_HUNDREDS_TOP] = XB[TEMP_HUNDREDS_BOTTOM] = 0.82f;
-  place(XB, TEMP_TENS, 0.87f, 0.012f);
-  place(XB, TEMP_ONES, 0.92f, 0.012f);
-  XB[DEG_C] = XB[DEG_F] = 0.96f;
-  XB[DST] = 0.975f;
+  for (int i = 0; i < NA; i++)
+    at(XA, YA, i, 300, 100);
+  for (int i = 0; i < NB; i++)
+    at(XB, YB, i, 520, 100);
+  for (int d = 0; d < 4; d++)
+    place(XA, YA, BIG_DIGITS[d], BIG_BOX[d]);
+  at(XA, YA, PM, 112, 62);
+  for (int wd = 0; wd < 7; wd++)  // a column at the left edge, Monday at the top
+    at(XA, YA, WEEKDAY[wd], 36, 40 + ((wd + 6) % 7) * 20.5f);
+  at(XA, YA, COLON_TOP, 252, 72);
+  at(XA, YA, COLON_BOTTOM, 252, 128);
+  at(XA, YA, ALARM1, 449, 50);
+  at(XA, YA, ALARM2, 449, 74);
+  for (int d = 0; d < 3; d++)
+    place(XB, YB, DATE_DIGITS[d], DATE_BOX[d]);
+  at(XB, YB, MONTH_TENS_TOP, 449, 128);
+  at(XB, YB, MONTH_TENS_BOTTOM, 449, 155);
+  at(XB, YB, IND_M, 495, 180);
+  at(XB, YB, IND_D, 576, 180);
+  for (int d = 0; d < 2; d++)
+    place(XB, YB, SMALL_DIGITS[d], SMALL_BOX[d]);
+  at(XB, YB, TEMP_HUNDREDS_TOP, 480, 48);
+  at(XB, YB, TEMP_HUNDREDS_BOTTOM, 480, 73);
+  at(XB, YB, DEG_C, 576, 44);
+  at(XB, YB, DEG_F, 576, 62);
+  at(XB, YB, DST, 576, 82);
+}
+
+// ---- which area each LED belongs to (for overlays and animations), and which digit
+constexpr uint8_t NO_FIELD = 0xFF;
+static uint8_t FIELD_A[NA], FIELD_B[NB];  // digit LEDs (incl. the "1"s): their field; others NO_FIELD
+static uint8_t AREA_A[NA], AREA_B[NB];    // field whose area the LED is in (digits + its icons), else NO_FIELD
+static uint8_t DIGIT_A[NA], DIGIT_B[NB];  // digit slot 0..8 (big 0..3, date 4..6, small 7..8), else NO_FIELD
+inline void init_fields() {
+  static bool done = false;
+  if (done)
+    return;
+  done = true;
+  for (auto *t : {FIELD_A, AREA_A, DIGIT_A})
+    memset(t, NO_FIELD, NA);
+  for (auto *t : {FIELD_B, AREA_B, DIGIT_B})
+    memset(t, NO_FIELD, NB);
+  for (int d = 0; d < 4; d++)
+    for (int s = 0; s < 7; s++)
+      for (uint8_t i : {BIG_DIGITS[d][s].first, BIG_DIGITS[d][s].second}) {
+        FIELD_A[i] = AREA_A[i] = F_BIG;
+        DIGIT_A[i] = d;
+      }
+  for (int d = 0; d < 3; d++)
+    for (int s = 0; s < 7; s++) {
+      FIELD_B[DATE_DIGITS[d][s]] = AREA_B[DATE_DIGITS[d][s]] = F_DATE;
+      DIGIT_B[DATE_DIGITS[d][s]] = 4 + d;
+    }
+  for (int d = 0; d < 2; d++)
+    for (int s = 0; s < 7; s++) {
+      FIELD_B[SMALL_DIGITS[d][s]] = AREA_B[SMALL_DIGITS[d][s]] = F_SMALL;
+      DIGIT_B[SMALL_DIGITS[d][s]] = 7 + d;
+    }
+  FIELD_B[MONTH_TENS_TOP] = FIELD_B[MONTH_TENS_BOTTOM] = F_DATE;
+  FIELD_B[TEMP_HUNDREDS_TOP] = FIELD_B[TEMP_HUNDREDS_BOTTOM] = F_SMALL;
+  // Areas also own their icons: an overlay on the area hides them too
+  AREA_B[MONTH_TENS_TOP] = AREA_B[MONTH_TENS_BOTTOM] = AREA_B[IND_M] = AREA_B[IND_D] = F_DATE;
+  AREA_B[TEMP_HUNDREDS_TOP] = AREA_B[TEMP_HUNDREDS_BOTTOM] = AREA_B[DEG_C] = AREA_B[DEG_F] = F_SMALL;
+  AREA_A[COLON_TOP] = AREA_A[COLON_BOTTOM] = AREA_A[PM] = F_BIG;
 }
 
 // =============================================================== 7-segment font
@@ -180,6 +243,9 @@ inline uint8_t glyph(char ch) {
 }
 
 /// Text to glyphs. "°" (UTF-8) becomes the degree glyph; ':' is dropped and reported.
+/// Raw segments: "{abg}" is one digit with segments a, b and g lit ("{}" = blank digit), so any
+/// text can draw any pattern: segments a (top), b (top right), c (bottom right), d (bottom),
+/// e (bottom left), f (top left), g (middle).
 inline std::vector<uint8_t> to_glyphs(const std::string &s, bool *colon = nullptr) {
   std::vector<uint8_t> out;
   for (size_t i = 0; i < s.size(); i++) {
@@ -188,6 +254,20 @@ inline std::vector<uint8_t> to_glyphs(const std::string &s, bool *colon = nullpt
       if (colon != nullptr)
         *colon = true;
       continue;
+    }
+    if (ch == '{') {
+      const size_t end = s.find('}', i);
+      if (end != std::string::npos) {
+        uint8_t g = 0;
+        for (size_t k = i + 1; k < end; k++) {
+          const char c = (char) (s[k] | 0x20);
+          if (c >= 'a' && c <= 'g')
+            g |= 1 << (c - 'a');
+        }
+        out.push_back(g);
+        i = end;
+        continue;
+      }
     }
     if (ch == 0xC2 && i + 1 < s.size() && (unsigned char) s[i + 1] == 0xB0) {
       out.push_back(DEGREE);
@@ -212,96 +292,170 @@ inline std::string fmt(const char *f, int a, int b) {
   return buf;
 }
 
-// =============================================================== canvas: what is lit
+// =============================================================== canvas: what is lit, and by what
 
-enum Role : uint8_t { OFF = 0, MAIN = 1, ICON = 2 };
+/// What lit an LED: decides its colour in colourise(). OFF = not lit.
+/// P_OVERLAY + k: overlay k with its own colour.
+enum Paint : uint8_t { OFF = 0, P_BIG, P_DATE, P_SMALL, P_ICON, P_DRAW, P_OVERLAY };
+inline uint8_t field_paint(int field) { return (uint8_t) (P_BIG + field); }  // F_BIG/F_DATE/F_SMALL
+
+// Digit slots of all fields in one row, for the animations: big 0..3, date 4..6, small 7..8.
+constexpr int N_SLOTS = 9;
+constexpr int SLOT_START[3] = {0, 4, 7};
+inline int slot_field(int slot) { return slot < 4 ? F_BIG : slot < 7 ? F_DATE : F_SMALL; }
 
 struct Canvas {
-  uint8_t a[NA], b[NB];
+  uint8_t a[NA], b[NB];      // Paint per LED
+  uint8_t glyph[N_SLOTS];    // what each digit slot shows (0 = blank)
+  uint8_t slot_paint[N_SLOTS];
+  uint8_t still;             // bit per field: content that must not animate (scrolling, blinking, milliseconds)
   void clear() {
     memset(this->a, 0, sizeof(this->a));
     memset(this->b, 0, sizeof(this->b));
+    memset(this->glyph, 0, sizeof(this->glyph));
+    memset(this->slot_paint, 0, sizeof(this->slot_paint));
+    this->still = 0;
   }
+  uint8_t &led(int k) { return k < NA ? this->a[k] : this->b[k - NA]; }  // 0..112: chain A, then B
 };
+constexpr int N_LEDS = NA + NB;
 
-inline void mark(Canvas &cv, const Pair m[7], uint8_t g, Role r = MAIN) {
+inline void mark(Canvas &cv, const Pair m[7], uint8_t g, uint8_t paint) {
   for (int s = 0; s < 7; s++)
     if (g & (1 << s))
-      cv.a[m[s].first] = cv.a[m[s].second] = r;
+      cv.a[m[s].first] = cv.a[m[s].second] = paint;
 }
-inline void mark(Canvas &cv, const uint8_t m[7], uint8_t g, Role r = MAIN) {
+inline void mark(Canvas &cv, const uint8_t m[7], uint8_t g, uint8_t paint) {
   for (int s = 0; s < 7; s++)
     if (g & (1 << s))
-      cv.b[m[s]] = r;
+      cv.b[m[s]] = paint;
 }
 
-inline void put_glyph(Canvas &cv, int field, int pos, uint8_t g) {
+inline void put_glyph(Canvas &cv, int field, int pos, uint8_t g, uint8_t paint) {
+  const int slot = SLOT_START[field] + pos;
+  cv.glyph[slot] = g;
+  cv.slot_paint[slot] = paint;
   if (field == F_BIG)
-    mark(cv, BIG_DIGITS[pos], g);
+    mark(cv, BIG_DIGITS[pos], g, paint);
   else if (field == F_DATE)
-    mark(cv, DATE_DIGITS[pos], g);
+    mark(cv, DATE_DIGITS[pos], g, paint);
   else
-    mark(cv, SMALL_DIGITS[pos], g);
+    mark(cv, SMALL_DIGITS[pos], g, paint);
 }
 
 /// The "1" in front of the date row (month tens) or the temperature row (hundreds).
-inline void put_one(Canvas &cv, int field) {
+inline void put_one(Canvas &cv, int field, uint8_t paint = 0) {
+  paint = paint ? paint : field_paint(field);
   if (field == F_DATE)
-    cv.b[MONTH_TENS_TOP] = cv.b[MONTH_TENS_BOTTOM] = MAIN;
+    cv.b[MONTH_TENS_TOP] = cv.b[MONTH_TENS_BOTTOM] = paint;
   else if (field == F_SMALL)
-    cv.b[TEMP_HUNDREDS_TOP] = cv.b[TEMP_HUNDREDS_BOTTOM] = MAIN;
+    cv.b[TEMP_HUNDREDS_TOP] = cv.b[TEMP_HUNDREDS_BOTTOM] = paint;
 }
 
-inline void colon_on(Canvas &cv) { cv.a[COLON_TOP] = cv.a[COLON_BOTTOM] = ICON; }
+inline void colon_on(Canvas &cv, uint8_t paint = P_ICON) { cv.a[COLON_TOP] = cv.a[COLON_BOTTOM] = paint; }
+
+/// Turn off everything in a field's area: its digits, its "1" and its icons.
+inline void clear_area(Canvas &cv, int field) {
+  for (int i = 0; i < NA; i++)
+    if (AREA_A[i] == field)
+      cv.a[i] = OFF;
+  for (int i = 0; i < NB; i++)
+    if (AREA_B[i] == field)
+      cv.b[i] = OFF;
+  for (int s = SLOT_START[field]; s < SLOT_START[field] + FIELD_WIDTH[field]; s++)
+    cv.glyph[s] = 0;
+}
 
 constexpr uint32_t SCROLL_MS = 350;
 
 /// Text in a field, left-aligned. Longer than the field: scrolls in from the right, looping;
 /// `t_ms` is the time since the text appeared. A ':' in the big field lights the colon.
-inline void put_text(Canvas &cv, int field, const std::string &s, uint32_t t_ms) {
+inline void put_text(Canvas &cv, int field, const std::string &s, uint32_t t_ms, uint8_t paint = 0) {
+  paint = paint ? paint : field_paint(field);
   bool colon = false;
   const auto g = to_glyphs(s, &colon);
   const int w = FIELD_WIDTH[field], n = (int) g.size();
   if (n <= w) {
     for (int i = 0; i < n; i++)
-      put_glyph(cv, field, i, g[i]);
+      put_glyph(cv, field, i, g[i], paint);
     if (colon && field == F_BIG)
-      colon_on(cv);
+      colon_on(cv, paint == field_paint(F_BIG) ? (uint8_t) P_ICON : paint);
     return;
   }
-  const int len = n + w;  // w blanks, then the text
+  cv.still |= 1 << field;  // scrolling: animating each step would only smear it
+  const int len = n + w;   // w blanks, then the text
   const int p = (int) ((t_ms / SCROLL_MS) % len);
   for (int i = 0; i < w; i++) {
     const int k = (p + i) % len - w;
     if (k >= 0 && k < n)
-      put_glyph(cv, field, i, g[k]);
+      put_glyph(cv, field, i, g[k], paint);
   }
+}
+
+/// A number in a field, as large as fits: big "1234"/"-123", date row "1" + 3 digits (up to 1999),
+/// small row "1" + 2 digits (up to 199); beyond that "Hi"/"Lo". `valid` false: dashes.
+inline void put_number(Canvas &cv, int field, int v, bool valid, uint8_t paint = 0) {
+  const int w = FIELD_WIDTH[field];
+  if (!valid) {
+    put_text(cv, field, std::string(w, '-'), 0, paint);
+    return;
+  }
+  const int lo = w == 4 ? -999 : w == 3 ? -99 : -9;
+  const int hi = w == 4 ? 9999 : w == 3 ? 1999 : 199;
+  if (v < lo || v > hi) {
+    put_text(cv, field, v < 0 ? "Lo" : "Hi", 0, paint);
+    return;
+  }
+  const int ones_max = w == 4 ? 9999 : w == 3 ? 999 : 99;  // above: the "1" in front
+  if (v > ones_max) {
+    put_one(cv, field, paint);
+    v -= ones_max + 1;
+    put_text(cv, field, fmt(w == 3 ? "%03d" : "%02d", v), 0, paint);
+    return;
+  }
+  put_text(cv, field, fmt(w == 4 ? "%4d" : w == 3 ? "%3d" : "%2d", v), 0, paint);
 }
 
 // =============================================================== live screen
 
 // What each area can show. Order = order of the options in ledclock.yaml.
-enum BigContent { BIG_TIME, BIG_MMSS, BIG_COUNTDOWN, BIG_DATE, BIG_TEMP, BIG_TEXT, BIG_OFF };
-enum DateContent { DATE_DATE, DATE_SECONDS, DATE_MILLIS, DATE_TEMP, DATE_TEXT, DATE_OFF, DATE_TZ };
-enum SmallContent { SMALL_TEMP, SMALL_SECONDS, SMALL_TEXT, SMALL_OFF };
+// New options go at the end: settings and presets store the position.
+enum BigContent {
+  BIG_TIME, BIG_MMSS, BIG_COUNTDOWN, BIG_DATE, BIG_TEMP, BIG_TEXT, BIG_OFF, BIG_ISO,
+  BIG_DATE_MD, BIG_YEAR, BIG_WEEKDAY, BIG_VALUE,
+};
+enum DateContent {
+  DATE_DATE, DATE_SECONDS, DATE_MILLIS, DATE_TEMP, DATE_TEXT, DATE_OFF, DATE_TZ,
+  DATE_TIME12, DATE_WEEKDAY, DATE_DOY, DATE_WEEK, DATE_VALUE,
+};
+enum SmallContent {
+  SMALL_TEMP, SMALL_SECONDS, SMALL_TEXT, SMALL_OFF,
+  SMALL_MINUTES, SMALL_HOURS, SMALL_DAY, SMALL_MONTH, SMALL_YEAR, SMALL_WEEKDAY, SMALL_VALUE,
+};
 enum ColonMode { COLON_BLINK, COLON_ON, COLON_OFF };
 enum DstIcon { DSTICON_OFF, DSTICON_DST, DSTICON_SYNCED };
+enum IconMode { IM_AUTO, IM_ON, IM_OFF, IM_BLINK };            // PM, °C/°F and M/D icons
+enum AreaColour { AC_EFFECT, AC_ACCENT, AC_PLAIN };            // Display colour + effect / Accent / Display colour
+enum CountdownArea { CDA_BIG, CDA_SMALL, CDA_DATE };           // the "Countdown shows on" select
+enum Animation { ANIM_OFF, ANIM_FADE, ANIM_ROLL };
+enum Hourly { HOURLY_OFF, HOURLY_FLASH, HOURLY_RAINBOW };
+constexpr int ALT_SAME = 0;  // alternate view selects: 0 = same as normal, else content + 1
+inline int countdown_field(int area) { return area == CDA_SMALL ? F_SMALL : area == CDA_DATE ? F_DATE : F_BIG; }
 
-/// A screen preset: content per area. "Custom" (index N_PRESETS) = whatever the area selects say.
-struct Preset {
-  uint8_t big, date, small;
-  bool weekday;
-};
-static const Preset PRESETS[] = {
-    {BIG_TIME, DATE_DATE, SMALL_SECONDS, true},     // Clock
-    {BIG_TIME, DATE_DATE, SMALL_TEMP, true},        // Clock + temperature
-    {BIG_TIME, DATE_MILLIS, SMALL_SECONDS, true},   // Precise
-    {BIG_MMSS, DATE_DATE, SMALL_TEMP, true},        // Seconds
-    {BIG_TIME, DATE_OFF, SMALL_OFF, false},         // Minimal
-    {BIG_COUNTDOWN, DATE_DATE, SMALL_SECONDS, true},  // Countdown
-};
-constexpr int PRESET_COUNTDOWN = 5;
-constexpr int N_PRESETS = sizeof(PRESETS) / sizeof(PRESETS[0]);
+static const char *const WEEKDAY3[7] = {"SUn", "Mon", "tUE", "UEd", "thU", "Fri", "SAt"};  // tm_wday order
+static const char *const WEEKDAY2[7] = {"Su", "Mo", "tu", "UE", "th", "Fr", "SA"};
+
+/// ISO 8601 week number (weeks start on Monday; week 1 has the year's first Thursday).
+inline int iso_week(const struct tm &t) {
+  auto days_in = [](int y) { return (y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)) ? 366 : 365; };
+  const int wday = (t.tm_wday + 6) % 7;  // Monday = 0
+  int week = (t.tm_yday - wday + 10) / 7;
+  if (week < 1)
+    week = (t.tm_yday + days_in(t.tm_year + 1900 - 1) - wday + 10) / 7;
+  else if (week == 53 && t.tm_yday - wday + 3 >= days_in(t.tm_year + 1900))
+    week = 1;
+  return week;
+}
 
 // =============================================================== countdown
 
@@ -357,14 +511,19 @@ inline Countdown &countdown() {
 
 constexpr uint32_t COUNTDOWN_BLINK_MS = 60000;  // after reaching 0: blink this long
 
-/// Countdown on the big digits: under an hour MM:SS (colon on), else H:MM (colon blinking).
-/// Paused: blinks slowly. Done: "00:00" blinking fast for a minute, then steady.
-inline void put_countdown(Canvas &cv, const Countdown &c, uint32_t set_ms, uint32_t now) {
+/// The countdown in a field. Big digits: under an hour MM:SS (colon on), else H:MM (colon
+/// blinking). Date row ("1" + 3 digits): M:SS up to 19:59, then minutes. Small row ("1" + 2
+/// digits): seconds up to 199, then minutes. Paused: blinks slowly. Done: zeros blinking fast
+/// for a minute, then steady.
+inline void put_countdown(Canvas &cv, int field, const Countdown &c, uint32_t set_ms, uint32_t now) {
+  if (c.state == Countdown::PAUSED || (c.state == Countdown::DONE && now - c.done_ms < COUNTDOWN_BLINK_MS))
+    cv.still |= 1 << field;  // blinking: animating each blink would hide the digits
   if (c.state == Countdown::DONE) {
     const uint32_t age = now - c.done_ms;
     if (age >= COUNTDOWN_BLINK_MS || (age / 250) % 2 == 0) {
-      put_text(cv, F_BIG, "0000", 0);
-      colon_on(cv);
+      put_text(cv, field, std::string(FIELD_WIDTH[field], '0'), 0);
+      if (field == F_BIG)
+        colon_on(cv);
     }
     return;
   }
@@ -372,35 +531,75 @@ inline void put_countdown(Canvas &cv, const Countdown &c, uint32_t set_ms, uint3
     return;
   const uint32_t ms = c.state == Countdown::IDLE ? set_ms : c.remaining(now);
   const uint32_t s = (ms + 999) / 1000;  // round up: shows 00:01 until it really is 0
-  if (s >= 3600) {
-    put_text(cv, F_BIG, fmt("%2d%02d", (int) std::min<uint32_t>(s / 3600, 99), (int) (s / 60 % 60)), 0);
-    if ((now / 500) % 2 == 0)
+  const uint32_t mins = (s + 59) / 60;
+  if (field == F_BIG) {
+    if (s >= 3600) {
+      put_text(cv, F_BIG, fmt("%2d%02d", (int) std::min<uint32_t>(s / 3600, 99), (int) (s / 60 % 60)), 0);
+      if ((now / 500) % 2 == 0)
+        colon_on(cv);
+    } else {
+      put_text(cv, F_BIG, fmt("%02d%02d", (int) (s / 60), (int) (s % 60)), 0);
       colon_on(cv);
+    }
+  } else if (field == F_DATE) {
+    if (s < 20 * 60) {
+      if (s >= 10 * 60)
+        put_one(cv, F_DATE);
+      put_text(cv, F_DATE, fmt("%d%02d", (int) (s / 60 % 10), (int) (s % 60)), 0);
+    } else {
+      put_number(cv, F_DATE, (int) std::min<uint32_t>(mins, 9999), true);
+    }
   } else {
-    put_text(cv, F_BIG, fmt("%02d%02d", (int) (s / 60), (int) (s % 60)), 0);
-    colon_on(cv);
+    put_number(cv, F_SMALL, (int) std::min<uint32_t>(s < 200 ? s : mins, 9999), true);
   }
 }
+
+// =============================================================== the screen
 
 struct Settings {
   int big{BIG_TIME}, date{DATE_DATE}, small{SMALL_SECONDS};
   bool weekday{true}, h12{false}, leading_zero{false}, fahrenheit{false};
   bool alarm1{false}, alarm2{false};
   int colon{COLON_BLINK}, dst_icon{DSTICON_OFF};
+  int pm_icon{IM_AUTO}, unit_icons{IM_AUTO}, md_icons{IM_AUTO};
   std::string text;
   uint32_t countdown_ms{0};  // set duration, shown while the countdown is idle
   int timezone{0};           // index into timezone_preset()
+  // Alternate view: for the last `alt_for` seconds of every `alt_every`, areas with an
+  // alternate (ALT_SAME = none) show that instead.
+  int alt_big{ALT_SAME}, alt_date{ALT_SAME}, alt_small{ALT_SAME};
+  int alt_every{30}, alt_for{5};
 };
+
+/// Is the alternate view on now, and since how many ms? `sec` = a running seconds count.
+inline bool alternate_on(const Settings &s, uint32_t sec, uint32_t ms, uint32_t *age_ms) {
+  if (s.alt_big == ALT_SAME && s.alt_date == ALT_SAME && s.alt_small == ALT_SAME)
+    return false;
+  const uint32_t every = std::max(2, s.alt_every);
+  const uint32_t start = every - std::min<uint32_t>(std::max(1, s.alt_for), every);  // the last seconds
+  const uint32_t pos = sec % every;
+  if (pos < start)
+    return false;
+  *age_ms = (pos - start) * 1000 + ms;
+  return true;
+}
 
 inline std::string timezone_name(int i);  // below, with the timezones
 
 struct Status {
   bool temp_valid{false};
   float temp_c{0};
-  std::string message;      // shown on the big digits while not empty
-  uint32_t message_age{0};  // ms since the message appeared
+  bool value_valid{false};  // a number from Home Assistant (set_value)
+  float value{0};
   uint32_t text_age{0};     // ms since the custom text changed (scroll start)
 };
+
+/// Seconds since 1970 (UTC); small until the clock is synced.
+inline uint32_t utc_seconds() {
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  return (uint32_t) tv.tv_sec;
+}
 
 /// Local wall time (ESPHome's timezone, not libc's: libc TZ isn't set on the ESP32),
 /// milliseconds and DST. Returns false while the clock isn't synced.
@@ -418,36 +617,57 @@ inline int temp_in_unit(const Settings &s, const Status &st) {
   return (int) lroundf(t);
 }
 
+/// An icon by its mode: Auto = `automatic`, On, Off, Blink (once a second).
+inline void put_icon(Canvas &cv, int led_b_or_a, bool chain_b, int mode, bool automatic, uint32_t now) {
+  const bool lit = mode == IM_ON || (mode == IM_AUTO && automatic) || (mode == IM_BLINK && (now / 500) % 2 == 0);
+  if (lit)
+    (chain_b ? cv.b : cv.a)[led_b_or_a] = P_ICON;
+}
+
+/// The preset's screen: the three areas, the icons.
 inline void render_live(Canvas &cv, const Settings &s, const Status &st, bool synced) {
   cv.clear();
+  init_fields();
   struct tm t;
   int ms;
   bool dst;
   synced = local_now(t, ms, dst) && synced;
 
-  if (!st.message.empty()) {  // message overlay: big digits only
-    put_text(cv, F_BIG, st.message, st.message_age);
-    return;
-  }
-
   const bool colon_lit = s.colon == COLON_ON || (s.colon == COLON_BLINK && ms < 500);
   // Until the time is synced: "--:--" on the big digits (colon blinking), "ntp" on the date
-  // row whatever it is set to (so it shows on every screen), "--" for seconds on the small row.
+  // row whatever it is set to (so it shows on every screen), dashes for other clock values.
   const uint32_t now = esphome::millis();
   const char unit = s.fahrenheit ? 'F' : 'C';
   const int temp = temp_in_unit(s, st);
+  const int value = (int) lroundf(st.value);
+  const int h12 = !synced ? 12 : t.tm_hour % 12 == 0 ? 12 : t.tm_hour % 12;
+  bool pm_auto = false, md_auto = false;
+
+  // Alternate view, timed by the clock when synced (so it is the same every minute)
+  uint32_t alt_age = 0;
+  const bool alt = alternate_on(s, synced ? t.tm_hour * 3600 + t.tm_min * 60 + t.tm_sec : now / 1000,
+                                synced ? ms : now % 1000, &alt_age);
+  const int big = alt && s.alt_big != ALT_SAME ? s.alt_big - 1 : s.big;
+  const int date = alt && s.alt_date != ALT_SAME ? s.alt_date - 1 : s.date;
+  const int small = alt && s.alt_small != ALT_SAME ? s.alt_small - 1 : s.small;
+  // Custom text shown by the alternate view scrolls from its start each time
+  const uint32_t big_text_age = alt && s.alt_big != ALT_SAME ? alt_age : st.text_age;
+  const uint32_t date_text_age = alt && s.alt_date != ALT_SAME ? alt_age : st.text_age;
+  const uint32_t small_text_age = alt && s.alt_small != ALT_SAME ? alt_age : st.text_age;
 
   // ---- big digits
-  switch (s.big) {
+  // ISO date: the year here, and month + day on the date row, whatever it is set to:
+  // 2026 11 30. The date row's half digit "1" is exactly a month's tens (blank or 1).
+  const bool iso = big == BIG_ISO;
+  switch (big) {
     case BIG_TIME:
       if (!synced) {
         put_text(cv, F_BIG, "----", 0);
       } else {
         int h = t.tm_hour;
         if (s.h12) {
-          if (h >= 12)
-            cv.a[PM] = ICON;
-          h = h % 12 == 0 ? 12 : h % 12;
+          pm_auto = h >= 12;
+          h = h12;
         }
         put_text(cv, F_BIG, fmt(s.leading_zero ? "%02d%02d" : "%2d%02d", h, t.tm_min), 0);
       }
@@ -460,10 +680,13 @@ inline void render_live(Canvas &cv, const Settings &s, const Status &st, bool sy
         colon_on(cv);
       break;
     case BIG_COUNTDOWN:
-      put_countdown(cv, countdown(), s.countdown_ms, now);
+      put_countdown(cv, F_BIG, countdown(), s.countdown_ms, now);
       break;
     case BIG_DATE:
       put_text(cv, F_BIG, synced ? fmt("%2d%02d", t.tm_mday, t.tm_mon + 1) : "----", 0);
+      break;
+    case BIG_DATE_MD:
+      put_text(cv, F_BIG, synced ? fmt("%2d%02d", t.tm_mon + 1, t.tm_mday) : "----", 0);
       break;
     case BIG_TEMP:
       if (!st.temp_valid)
@@ -474,28 +697,39 @@ inline void render_live(Canvas &cv, const Settings &s, const Status &st, bool sy
         put_text(cv, F_BIG, fmt("%3d\xC2\xB0", temp), 0);
       break;
     case BIG_TEXT:
-      put_text(cv, F_BIG, s.text, st.text_age);
+      put_text(cv, F_BIG, s.text, big_text_age);
+      break;
+    case BIG_ISO:
+    case BIG_YEAR:
+      put_text(cv, F_BIG, synced ? fmt("%04d", t.tm_year + 1900) : "----", 0);
+      break;
+    case BIG_WEEKDAY:
+      put_text(cv, F_BIG, synced ? WEEKDAY3[t.tm_wday] : "----", 0);
+      break;
+    case BIG_VALUE:
+      put_number(cv, F_BIG, value, st.value_valid);
       break;
     default:
       break;
   }
 
-  // ---- date row: "1" + 3 digits, M and D icons
-  switch (synced ? s.date : -1) {
+  // ---- date row (bottom right): "1" + 3 digits, M and D icons
+  switch (synced ? (iso ? (int) DATE_DATE : date) : -1) {
     case -1:  // not synced yet
       put_text(cv, F_DATE, "ntp", 0);
       break;
     case DATE_DATE:
       if (t.tm_mon + 1 >= 10)
         put_one(cv, F_DATE);
-      put_text(cv, F_DATE, fmt("%d%2d", (t.tm_mon + 1) % 10, t.tm_mday), 0);
-      cv.b[IND_M] = cv.b[IND_D] = ICON;
+      put_text(cv, F_DATE, fmt(iso ? "%d%02d" : "%d%2d", (t.tm_mon + 1) % 10, t.tm_mday), 0);  // ISO: day 05
+      md_auto = true;
       break;
     case DATE_SECONDS:
       put_text(cv, F_DATE, fmt(" %02d", t.tm_sec), 0);
       break;
     case DATE_MILLIS:
       put_text(cv, F_DATE, fmt("%03d", ms), 0);
+      cv.still |= 1 << F_DATE;  // changes every frame: never animate
       break;
     case DATE_TEMP:
       if (!st.temp_valid) {
@@ -510,17 +744,36 @@ inline void render_live(Canvas &cv, const Settings &s, const Status &st, bool sy
       }
       break;
     case DATE_TEXT:
-      put_text(cv, F_DATE, s.text, st.text_age);
+      put_text(cv, F_DATE, s.text, date_text_age);
       break;
     case DATE_TZ:  // 3-letter name; summer time shows on the DST icon
       put_text(cv, F_DATE, timezone_name(s.timezone), now);
+      break;
+    case DATE_TIME12:  // the half digit is exactly an hour's tens in 12-hour time
+      if (h12 >= 10)
+        put_one(cv, F_DATE);
+      put_text(cv, F_DATE, fmt("%d%02d", h12 % 10, t.tm_min), 0);
+      pm_auto = pm_auto || t.tm_hour >= 12;
+      break;
+    case DATE_WEEKDAY:
+      put_text(cv, F_DATE, WEEKDAY3[t.tm_wday], 0);
+      break;
+    case DATE_DOY:
+      put_text(cv, F_DATE, fmt("%3d", t.tm_yday + 1), 0);
+      break;
+    case DATE_WEEK:
+      put_text(cv, F_DATE, fmt("%3d", iso_week(t)), 0);
+      break;
+    case DATE_VALUE:
+      put_number(cv, F_DATE, value, st.value_valid);
       break;
     default:
       break;
   }
 
-  // ---- small row: "1" + 2 digits, °C/°F
-  switch (s.small) {
+  // ---- small row (top right): "1" + 2 digits, °C/°F
+  bool unit_auto = false;
+  switch (small) {
     case SMALL_TEMP:
       if (!st.temp_valid)
         put_text(cv, F_SMALL, "--", 0);
@@ -531,13 +784,35 @@ inline void render_live(Canvas &cv, const Settings &s, const Status &st, bool sy
         put_text(cv, F_SMALL, fmt("%2d", temp), 0);
       else
         put_text(cv, F_SMALL, temp < 0 ? "Lo" : "Hi", 0);
-      cv.b[s.fahrenheit ? DEG_F : DEG_C] = ICON;
+      unit_auto = true;
       break;
     case SMALL_SECONDS:
       put_text(cv, F_SMALL, synced ? fmt("%02d", t.tm_sec) : "--", 0);
       break;
     case SMALL_TEXT:
-      put_text(cv, F_SMALL, s.text, st.text_age);
+      put_text(cv, F_SMALL, s.text, small_text_age);
+      break;
+    case SMALL_MINUTES:
+      put_text(cv, F_SMALL, synced ? fmt("%02d", t.tm_min) : "--", 0);
+      break;
+    case SMALL_HOURS:
+      put_text(cv, F_SMALL, synced ? fmt("%2d", s.h12 ? h12 : t.tm_hour) : "--", 0);
+      pm_auto = pm_auto || (s.h12 && synced && t.tm_hour >= 12);
+      break;
+    case SMALL_DAY:
+      put_text(cv, F_SMALL, synced ? fmt("%2d", t.tm_mday) : "--", 0);
+      break;
+    case SMALL_MONTH:
+      put_text(cv, F_SMALL, synced ? fmt("%2d", t.tm_mon + 1) : "--", 0);
+      break;
+    case SMALL_YEAR:
+      put_text(cv, F_SMALL, synced ? fmt("%02d", t.tm_year % 100) : "--", 0);
+      break;
+    case SMALL_WEEKDAY:
+      put_text(cv, F_SMALL, synced ? WEEKDAY2[t.tm_wday] : "--", 0);
+      break;
+    case SMALL_VALUE:
+      put_number(cv, F_SMALL, value, st.value_valid);
       break;
     default:
       break;
@@ -545,26 +820,317 @@ inline void render_live(Canvas &cv, const Settings &s, const Status &st, bool sy
 
   // ---- icons
   if (s.weekday && synced)
-    cv.a[WEEKDAY[t.tm_wday]] = ICON;
+    cv.a[WEEKDAY[t.tm_wday]] = P_ICON;
   if (s.alarm1)
-    cv.a[ALARM1] = ICON;
+    cv.a[ALARM1] = P_ICON;
   if (s.alarm2)
-    cv.a[ALARM2] = ICON;
+    cv.a[ALARM2] = P_ICON;
   if ((s.dst_icon == DSTICON_DST && synced && dst) || (s.dst_icon == DSTICON_SYNCED && synced))
-    cv.b[DST] = ICON;
+    cv.b[DST] = P_ICON;
+  put_icon(cv, PM, false, s.pm_icon, pm_auto && synced, now);
+  put_icon(cv, s.fahrenheit ? DEG_F : DEG_C, true, s.unit_icons, unit_auto, now);
+  put_icon(cv, IND_M, true, s.md_icons, md_auto, now);
+  put_icon(cv, IND_D, true, s.md_icons, md_auto, now);
+}
+
+// =============================================================== drawn segments
+
+/// LEDs the preset lights on top of its screen (any segment or icon): bit k = LED k, chain A
+/// 0..67 then chain B 0..44. As text (the "Drawn segments" entity): 29 hex digits, digit j
+/// holding LEDs 4j (lowest bit) to 4j + 3; empty = none.
+constexpr int DRAW_BYTES = (N_LEDS + 7) / 8;  // 15
+struct Drawing {
+  uint8_t bits[DRAW_BYTES]{};
+  bool get(int k) const { return (this->bits[k / 8] >> (k % 8)) & 1; }
+  void set(int k, bool on) {
+    if (on)
+      this->bits[k / 8] |= 1 << (k % 8);
+    else
+      this->bits[k / 8] &= ~(1 << (k % 8));
+  }
+  bool any() const {
+    for (uint8_t b : this->bits)
+      if (b)
+        return true;
+    return false;
+  }
+  static Drawing from_hex(const std::string &s) {
+    Drawing d;
+    int j = 0;
+    for (char c : s) {
+      int v = c >= '0' && c <= '9' ? c - '0' : (c | 0x20) >= 'a' && (c | 0x20) <= 'f' ? (c | 0x20) - 'a' + 10 : -1;
+      if (v < 0)
+        continue;  // spaces etc.
+      for (int b = 0; b < 4; b++)
+        if (4 * j + b < N_LEDS && ((v >> b) & 1))
+          d.set(4 * j + b, true);
+      j++;
+    }
+    return d;
+  }
+  std::string to_hex() const {
+    if (!this->any())
+      return "";
+    std::string s;
+    for (int j = 0; j * 4 < N_LEDS; j++) {
+      int v = 0;
+      for (int b = 0; b < 4; b++)
+        if (4 * j + b < N_LEDS && this->get(4 * j + b))
+          v |= 1 << b;
+      s += "0123456789abcdef"[v];
+    }
+    return s;
+  }
+};
+inline Drawing &drawing() {
+  static Drawing d;
+  return d;
+}
+
+inline void put_drawing(Canvas &cv, const Drawing &d) {
+  for (int k = 0; k < N_LEDS; k++)
+    if (d.get(k))
+      cv.led(k) = P_DRAW;
+}
+
+// =============================================================== overlays
+//
+// Runtime layers over the preset's screen, not saved in presets: messages (Home Assistant's
+// actions, the Message entities, the editor) and pop-ups (timezone name, preset name). Each
+// covers one area (or the whole face, or adds icons) for a while; per area the highest
+// priority wins, the newest among equals. The countdown is drawn just below them, on its area.
+
+enum OverlayArea : uint8_t { OA_BIG, OA_SMALL, OA_DATE, OA_FACE, OA_ICONS };  // = the "Message area" select
+enum OverlayColour : uint8_t { OC_AREA, OC_ACCENT, OC_RGB };
+enum OverlaySource : uint8_t { OS_MESSAGE, OS_EVENT };
+constexpr int N_OVERLAYS = 6;  // one message per area (5) + a pop-up
+constexpr int PRIORITY_MESSAGE = 20, PRIORITY_EVENT = 30;
+
+inline int overlay_field(int area) { return area == OA_SMALL ? F_SMALL : area == OA_DATE ? F_DATE : F_BIG; }
+
+/// "big", "top", "bottom", "face", "icons" (also "small"/"date", "all"); unknown: big digits.
+inline uint8_t parse_area(std::string a) {
+  for (auto &c : a)
+    c = (char) tolower(c);
+  if (a == "top" || a == "small" || a == "top right")
+    return OA_SMALL;
+  if (a == "bottom" || a == "date" || a == "bottom right")
+    return OA_DATE;
+  if (a == "face" || a == "all" || a == "whole face")
+    return OA_FACE;
+  if (a == "icons" || a == "icon")
+    return OA_ICONS;
+  return OA_BIG;
+}
+
+/// Icon names for icon overlays: "AL1 PM DST", case-insensitive, separated by spaces or commas.
+inline void put_icon_names(Canvas &cv, const std::string &names, uint8_t paint) {
+  std::string word;
+  auto flush = [&]() {
+    for (auto &c : word)
+      c = (char) toupper(c);
+    static const char *const DAYS[7] = {"SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"};
+    for (int d = 0; d < 7; d++)
+      if (word == DAYS[d])
+        cv.a[WEEKDAY[d]] = paint;
+    if (word == "AL1" || word == "ALARM1")
+      cv.a[ALARM1] = paint;
+    else if (word == "AL2" || word == "ALARM2")
+      cv.a[ALARM2] = paint;
+    else if (word == "PM")
+      cv.a[PM] = paint;
+    else if (word == "COLON" || word == ":")
+      cv.a[COLON_TOP] = cv.a[COLON_BOTTOM] = paint;
+    else if (word == "C" || word == "\xC2\xB0" "C")
+      cv.b[DEG_C] = paint;
+    else if (word == "F" || word == "\xC2\xB0" "F")
+      cv.b[DEG_F] = paint;
+    else if (word == "DST")
+      cv.b[DST] = paint;
+    else if (word == "M")
+      cv.b[IND_M] = paint;
+    else if (word == "D")
+      cv.b[IND_D] = paint;
+    word.clear();
+  };
+  for (char c : names) {
+    if (c == ' ' || c == ',')
+      flush();
+    else
+      word += c;
+  }
+  flush();
+}
+
+struct Overlay {
+  bool used{false};
+  uint8_t area{OA_BIG}, source{OS_MESSAGE}, colour{OC_AREA};
+  int priority{0};
+  std::string text;
+  uint32_t start{0}, length{0};  // ms; length 0 = until cleared
+  uint32_t seq{0};               // newer wins among equal priorities
+  Color rgb{};
+  bool blink{false};
+};
+
+class Overlays {
+ public:
+  /// Show `text` on `area` for `seconds` (0 = until cleared; a text longer than the area gets
+  /// at least one full scroll). Replaces the overlay from the same source on the same area.
+  void show(uint8_t area, uint8_t source, int priority, const std::string &text, uint32_t seconds,
+            uint8_t colour = OC_AREA, Color rgb = Color::BLACK, bool blink = false) {
+    const uint32_t now = esphome::millis();
+    int k = -1;
+    for (int i = 0; i < N_OVERLAYS && k < 0; i++)
+      if (this->slot_[i].used && this->slot_[i].area == area && this->slot_[i].source == source)
+        k = i;
+    for (int i = 0; i < N_OVERLAYS && k < 0; i++)
+      if (!this->slot_[i].used)
+        k = i;
+    if (k < 0) {  // full: replace the lowest priority, oldest
+      k = 0;
+      for (int i = 1; i < N_OVERLAYS; i++)
+        if (std::make_pair(this->slot_[i].priority, this->slot_[i].seq) <
+            std::make_pair(this->slot_[k].priority, this->slot_[k].seq))
+          k = i;
+    }
+    Overlay &o = this->slot_[k];
+    o = Overlay{};
+    o.used = true;
+    o.area = area;
+    o.source = source;
+    o.priority = priority;
+    o.text = text;
+    o.start = now;
+    o.seq = ++this->seq_;
+    o.colour = colour;
+    o.rgb = rgb;
+    o.blink = blink;
+    o.length = std::min<uint32_t>(seconds, 4000000) * 1000;  // ~46 days max: no wrap
+    if (o.length > 0 && area != OA_ICONS) {
+      const int n = (int) to_glyphs(text).size(), w = FIELD_WIDTH[overlay_field(area)];
+      if (n > w)
+        o.length = std::max<uint32_t>(o.length, (uint32_t) (n + w) * SCROLL_MS);
+    }
+    ESP_LOGI("overlay", "%s on area %d for %us: %s", source == OS_EVENT ? "Pop-up" : "Message", area,
+             (unsigned) (o.length / 1000), text.c_str());
+  }
+
+  /// Remove overlays from `source` on `area` (-1: any area).
+  void clear(int area, uint8_t source = OS_MESSAGE) {
+    for (auto &o : this->slot_)
+      if (o.used && o.source == source && (area < 0 || o.area == area))
+        o.used = false;
+  }
+
+  void tick(uint32_t now) {
+    for (auto &o : this->slot_)
+      if (o.used && o.length > 0 && now - o.start >= o.length)
+        o.used = false;
+  }
+
+  int count(uint8_t source) const {
+    int n = 0;
+    for (const auto &o : this->slot_)
+      n += o.used && o.source == source;
+    return n;
+  }
+
+  /// Draw the overlays over the canvas, lowest priority first.
+  void render(Canvas &cv, uint32_t now) const {
+    int order[N_OVERLAYS], n = 0;
+    for (int i = 0; i < N_OVERLAYS; i++)
+      if (this->slot_[i].used)
+        order[n++] = i;
+    auto before = [this](int x, int y) {
+      return std::make_pair(this->slot_[x].priority, this->slot_[x].seq) <
+             std::make_pair(this->slot_[y].priority, this->slot_[y].seq);
+    };
+    for (int i = 1; i < n; i++)  // insertion sort: at most N_OVERLAYS entries
+      for (int j = i; j > 0 && before(order[j], order[j - 1]); j--)
+        std::swap(order[j], order[j - 1]);
+    for (int j = 0; j < n; j++) {
+      const int k = order[j];
+      const Overlay &o = this->slot_[k];
+      const uint8_t own = o.colour == OC_AREA ? 0 : (uint8_t) (P_OVERLAY + k);
+      const bool hidden = o.blink && ((now - o.start) / 500) % 2 == 1;
+      if (o.area == OA_ICONS) {
+        if (!hidden)
+          put_icon_names(cv, o.text, own ? own : (uint8_t) P_ICON);
+        continue;
+      }
+      const int field = overlay_field(o.area);
+      if (o.area == OA_FACE)
+        cv.clear();
+      else
+        clear_area(cv, field);
+      if (o.blink)
+        cv.still |= 1 << field;
+      if (!hidden)
+        put_text(cv, field, o.text, now - o.start, own);
+    }
+  }
+
+  const Overlay &slot(int k) const { return this->slot_[k]; }
+
+ protected:
+  Overlay slot_[N_OVERLAYS];
+  uint32_t seq_{0};
+};
+inline Overlays &overlays() {
+  static Overlays o;
+  return o;
+}
+
+/// "#ff8000", "ff8000", "accent" or "" (the area's colour) -> an overlay colour.
+inline uint8_t parse_colour(const std::string &s, Color *rgb) {
+  std::string c = s;
+  for (auto &ch : c)
+    ch = (char) tolower(ch);
+  if (c.empty() || c == "area" || c == "normal")
+    return OC_AREA;
+  if (c == "accent")
+    return OC_ACCENT;
+  if (!c.empty() && c[0] == '#')
+    c = c.substr(1);
+  if (c.size() == 6 && c.find_first_not_of("0123456789abcdef") == std::string::npos) {
+    const unsigned long v = strtoul(c.c_str(), nullptr, 16);
+    *rgb = Color((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
+    return OC_RGB;
+  }
+  static const struct {
+    const char *name;
+    uint32_t v;
+  } NAMES[] = {{"red", 0xFF0000},   {"green", 0x00FF00}, {"blue", 0x0000FF},  {"white", 0xFFFFFF},
+               {"yellow", 0xFFC000}, {"orange", 0xFF6000}, {"purple", 0x9000FF}, {"cyan", 0x00FFFF},
+               {"pink", 0xFF2080}};
+  for (const auto &n : NAMES)
+    if (c == n.name) {
+      *rgb = Color((n.v >> 16) & 0xFF, (n.v >> 8) & 0xFF, n.v & 0xFF);
+      return OC_RGB;
+    }
+  return OC_AREA;
 }
 
 // =============================================================== colours and effects
 
-enum Effect { E_SOLID, E_RAINBOW, E_WAVE, E_GRADIENT, E_BREATHE, E_TWINKLE };
+// Order = the Effect select; new effects go at the end. E_FLASH is internal (the hourly show).
+enum Effect {
+  E_SOLID, E_RAINBOW, E_WAVE, E_GRADIENT, E_BREATHE, E_TWINKLE,
+  E_RAINBOW_V, E_RAINBOW_DIAG, E_RAINBOW_RADIAL, E_RAINBOW_DIGITS, E_PLASMA, E_FIRE, E_SCANNER, E_GRADIENT_V,
+  E_FLASH = 100,
+};
 
 struct Look {
   int effect{E_SOLID};
-  int speed{5};            // 1..10
-  Color main;              // Display light: colour x brightness
-  Color accent;            // Accent light colour, at the Display brightness
-  uint8_t level{255};      // Display brightness (0 = off)
+  int speed{5};             // 1..10
+  Color main;               // Display light: colour x brightness
+  Color accent;             // Accent light colour, at the Display brightness
+  uint8_t level{255};       // Display brightness (0 = off)
   bool accent_icons{false};
+  uint8_t area_colour[3]{AC_EFFECT, AC_EFFECT, AC_EFFECT};  // per field (F_BIG, F_DATE, F_SMALL)
+  uint8_t draw_colour{AC_EFFECT};
+  bool effect_everywhere{false};  // the hourly show: every LED takes the effect
 };
 
 inline Color scaled(const Color &c, float f) {
@@ -575,43 +1141,925 @@ inline Color mix(const Color &a, const Color &b, float t) {
   return Color((uint8_t) (a.r + (b.r - a.r) * t), (uint8_t) (a.g + (b.g - a.g) * t),
                (uint8_t) (a.b + (b.b - a.b) * t));
 }
+inline uint32_t hash32(uint32_t a, uint32_t b) {
+  uint32_t h = a * 2654435761u ^ b * 40503u;
+  h ^= h >> 15;
+  h *= 2246822519u;
+  h ^= h >> 13;
+  return h;
+}
+/// sin() from a table of 256 steps per turn: the C3 has no FPU, and plasma needs a few per LED
+/// per frame. `steps`: the angle in table steps (wraps).
+inline float sin_steps(uint32_t steps) {
+  static float table[256];
+  static bool ready = false;
+  if (!ready) {
+    for (int i = 0; i < 256; i++)
+      table[i] = sinf(i * 6.2831853f / 256.0f);
+    ready = true;
+  }
+  return table[steps & 255];
+}
+/// Position 0..1 within a repeating period, from millis() in integers (a float of millis()
+/// loses its milliseconds after a few days of uptime).
+inline float phase(uint32_t now, uint32_t period_ms) { return (float) (now % period_ms) / (float) period_ms; }
 
-inline Color pick(const Look &L, uint8_t role, float x, int seed, uint32_t now) {
-  if (role == ICON && L.accent_icons && L.effect != E_GRADIENT)
-    return L.accent;
+/// The effect's colour for an LED at (x, y) (0..1 across and down the face).
+inline Color effect_colour(const Look &L, float x, float y, int seed, uint8_t digit, uint32_t now) {
   const uint8_t base_hue = (uint8_t) ((uint64_t) now * 256 * L.speed / 40000);  // full turn: 40 s at speed 1
+  auto hue = [&L](int h) { return ESPHSVColor((uint8_t) h, 255, L.level).to_rgb(); };
   switch (L.effect) {
     case E_RAINBOW:
-      return ESPHSVColor(base_hue, 255, L.level).to_rgb();
+      return hue(base_hue);
     case E_WAVE:
-      return ESPHSVColor((uint8_t) (base_hue + (int) (x * 255)), 255, L.level).to_rgb();
+      return hue(base_hue + (int) (x * 255));
+    case E_RAINBOW_V:
+      return hue(base_hue + (int) (y * 255));
+    case E_RAINBOW_DIAG:  // the face is 3x wider than tall
+      return hue(base_hue + (int) ((x * 3 + y) * 64));
+    case E_RAINBOW_RADIAL: {
+      const float dx = (x - 0.5f) * 3, dy = y - 0.5f;
+      return hue(base_hue - (int) (sqrtf(dx * dx + dy * dy) * 160));
+    }
+    case E_RAINBOW_DIGITS:  // one colour per digit (icons by position)
+      return hue(base_hue + (digit != NO_FIELD ? digit * 28 : (int) (x * 255)));
+    case E_PLASMA: {  // three sine waves across the face, moving at different speeds
+      const uint64_t t = (uint64_t) now * L.speed * 256 / 25133;  // table steps: 2 pi per 4000 / speed ms
+      constexpr float STEPS = 256.0f / 6.2831853f;
+      const float v = sin_steps((uint32_t) (x * 9 * STEPS) + (uint32_t) t) +
+                      sin_steps((uint32_t) (y * 7 * STEPS) - (uint32_t) (t * 13 / 10)) +
+                      sin_steps((uint32_t) ((x * 3 + y) * 3 * STEPS) + (uint32_t) (t * 7 / 10));
+      return hue((int) (v * 42) + base_hue / 4);
+    }
+    case E_FIRE: {  // hotter towards the bottom, flickering
+      const uint32_t step = 420 / L.speed + 30, k = now / step;
+      const float f = (float) (now % step) / step;
+      const float n = ((hash32(seed, k) & 0xFF) * (1 - f) + (hash32(seed, k + 1) & 0xFF) * f) / 255.0f;
+      const float heat = 0.2f + 0.6f * y + 0.5f * (n - 0.5f);
+      Color c = heat < 0.4f   ? mix(Color(70, 0, 0), Color(255, 30, 0), heat / 0.4f)
+                : heat < 0.75f ? mix(Color(255, 30, 0), Color(255, 140, 0), (heat - 0.4f) / 0.35f)
+                               : mix(Color(255, 140, 0), Color(255, 230, 120), (heat - 0.75f) / 0.25f);
+      return scaled(c, L.level / 255.0f);
+    }
+    case E_SCANNER: {  // a bright band sweeping across and back
+      const float ph = phase(now, 6000 / L.speed);
+      const float pos = ph < 0.5f ? ph * 2 : 2 - ph * 2;
+      return scaled(L.main, std::max(0.12f, 1.0f - fabsf(x - pos) * 6));
+    }
     case E_GRADIENT:
       return mix(L.main, L.accent, x);
-    case E_BREATHE: {
-      const float period = 12000.0f / L.speed;
-      const float phase = fmodf((float) now, period) / period;
-      return scaled(L.main, 0.15f + 0.85f * (0.5f - 0.5f * cosf(phase * 6.2832f)));
-    }
-    case E_TWINKLE: {
-      uint32_t h = (uint32_t) seed * 2654435761u ^ (now / (600 / L.speed + 40)) * 40503u;
-      h ^= h >> 15;
-      h *= 2246822519u;
-      h ^= h >> 13;
-      return (h & 0xFF) < 10 ? L.accent : L.main;
-    }
+    case E_GRADIENT_V:
+      return mix(L.main, L.accent, y);
+    case E_BREATHE:
+      return scaled(L.main, 0.15f + 0.85f * (0.5f - 0.5f * cosf(phase(now, 12000 / L.speed) * 6.2832f)));
+    case E_TWINKLE:
+      return (hash32(seed, now / (600 / L.speed + 40)) & 0xFF) < 10 ? L.accent : L.main;
+    case E_FLASH:  // accent colour, blinking 4x a second
+      return (now / 125) % 2 ? Color::BLACK : L.accent;
     default:
       return L.main;
   }
 }
 
+/// The colour of an LED lit by `paint`.
+inline Color paint_colour(const Look &L, uint8_t paint, float x, float y, int seed, uint8_t digit, uint32_t now) {
+  if (L.effect_everywhere)
+    return effect_colour(L, x, y, seed, digit, now);
+  uint8_t mode = AC_EFFECT;
+  if (paint >= P_BIG && paint <= P_SMALL) {
+    mode = L.area_colour[paint - P_BIG];
+  } else if (paint == P_ICON) {
+    mode = L.accent_icons && L.effect != E_GRADIENT ? AC_ACCENT : AC_EFFECT;
+  } else if (paint == P_DRAW) {
+    mode = L.draw_colour;
+  } else if (paint >= P_OVERLAY && paint < P_OVERLAY + N_OVERLAYS) {
+    const Overlay &o = overlays().slot(paint - P_OVERLAY);
+    if (o.colour == OC_RGB)
+      return scaled(o.rgb, L.level / 255.0f);
+    mode = o.colour == OC_ACCENT ? AC_ACCENT : AC_EFFECT;
+  }
+  if (mode == AC_ACCENT)
+    return L.accent;
+  if (mode == AC_PLAIN)
+    return L.main;
+  return effect_colour(L, x, y, seed, digit, now);
+}
+
 /// Colours for every lit LED of the canvas, into the frames.
 inline void colourise(const Canvas &cv, const Look &L, Frame &fa, Frame &fb) {
   init_geometry();
+  init_fields();
   const uint32_t now = esphome::millis();
   for (int i = 0; i < NA; i++)
-    fa[i] = cv.a[i] == OFF || L.level == 0 ? Color::BLACK : pick(L, cv.a[i], XA[i], i, now);
+    fa[i] = cv.a[i] == OFF || L.level == 0 ? Color::BLACK : paint_colour(L, cv.a[i], XA[i], YA[i], i, DIGIT_A[i], now);
   for (int i = 0; i < NB; i++)
-    fb[i] = cv.b[i] == OFF || L.level == 0 ? Color::BLACK : pick(L, cv.b[i], XB[i], NA + i, now);
+    fb[i] = cv.b[i] == OFF || L.level == 0 ? Color::BLACK
+                                           : paint_colour(L, cv.b[i], XB[i], YB[i], NA + i, DIGIT_B[i], now);
+}
+
+/// The frames as text for the editor's live preview (GET /face, below): 6 characters per
+/// LED, chain A then B: its colour as rrggbb, "000000" if lit but dark (Display off), "------"
+/// if off. `cv` null (test patterns): from the colours only.
+inline std::string face_string(const Canvas *cv, const Frame &fa, const Frame &fb) {
+  std::string s;
+  s.reserve(N_LEDS * 6);
+  char buf[8];
+  for (int k = 0; k < N_LEDS; k++) {
+    const Color &c = k < NA ? fa.px[k] : fb.px[k - NA];
+    const bool lit = cv != nullptr ? (k < NA ? cv->a[k] : cv->b[k - NA]) != OFF : false;
+    if (c.r || c.g || c.b || lit) {
+      snprintf(buf, sizeof(buf), "%02x%02x%02x", c.r, c.g, c.b);
+      s += buf;
+    } else {
+      s += "------";
+    }
+  }
+  return s;
+}
+
+/// The editor's live preview: the clock never sends it on its own. A browser asks with
+/// GET /face and gets the latest face_string() back; only that browser, nothing goes to Home
+/// Assistant or the event stream. The 20 ms loop builds the text only while someone asked in
+/// the last 3 s (at most 5 times a second), so with no editor open it costs nothing.
+/// The web server answers on its own task, hence the lock.
+class FacePreview {
+ public:
+  /// 20 ms loop: true when the text should be rebuilt now.
+  bool due(uint32_t now) {
+    const uint32_t asked = asked_.load();
+    if (asked == 0 || (int32_t) (now - asked) > 3000) {
+      if (!idle_) {
+        esphome::LockGuard g(lock_);
+        text_.clear();   // no stale picture for the next browser
+        idle_ = true;
+      }
+      return false;
+    }
+    return idle_ || now - built_ >= 200;
+  }
+  /// 20 ms loop: the new text.
+  void set(std::string &&s, uint32_t now) {
+    esphome::LockGuard g(lock_);
+    text_ = std::move(s);
+    built_ = now;
+    idle_ = false;
+  }
+  /// Web server task: the latest text ("" until the loop has built one, within 20 ms).
+  std::string get() {
+    asked_.store(esphome::millis() | 1);
+    esphome::LockGuard g(lock_);
+    return text_;
+  }
+
+ private:
+  esphome::Mutex lock_;
+  std::string text_;
+  std::atomic<uint32_t> asked_{0};
+  uint32_t built_ = 0;   // loop task only
+  bool idle_ = true;     // loop task only
+};
+inline FacePreview &face_preview() {
+  static FacePreview f;
+  return f;
+}
+
+#ifdef USE_WEBSERVER
+/// GET /face on the clock's web server (same origin and login rules as the rest of it).
+class FaceHandler : public AsyncWebHandler {
+ public:
+  bool canHandle(AsyncWebServerRequest *request) const override {
+    if (request->method() != HTTP_GET)
+      return false;
+    char url[AsyncWebServerRequest::URL_BUF_SIZE];
+    return request->url_to(url) == "/face";
+  }
+  void handleRequest(AsyncWebServerRequest *request) override {
+    auto *res = request->beginResponse(200, "text/plain", face_preview().get());
+    res->addHeader("Cache-Control", "no-store");
+    request->send(res);
+  }
+};
+inline void add_face_handler() {
+  esphome::web_server_base::global_web_server_base->add_handler(new FaceHandler());   // NOLINT
+}
+#endif
+
+// =============================================================== animations
+//
+// Animation (saved in the preset), when a digit changes:
+//   Fade: digit LEDs ramp in/out (after colourise, on the colours).
+//   Roll: the old digit moves up half a digit, the new one comes up from below (before
+//         colourise, on the canvas): old -> old's lower half on top -> new's upper half
+//         below -> new, a third of the time each.
+// Fields marked `still` (scrolling text, blinking, milliseconds) and icons switch at once.
+
+/// The glyph moved up by half a digit (its lower half on top). Segments a..g = bits 0..6.
+inline uint8_t half_up(uint8_t g) {
+  return (((g >> 6) & 1) << 0) | (((g >> 2) & 1) << 1) | (((g >> 4) & 1) << 5) | (((g >> 3) & 1) << 6);
+}
+/// The glyph moved down by half a digit (its upper half at the bottom).
+inline uint8_t half_down(uint8_t g) {
+  return (((g >> 0) & 1) << 6) | (((g >> 1) & 1) << 2) | (((g >> 5) & 1) << 4) | (((g >> 6) & 1) << 3);
+}
+
+/// Redraw one digit slot of the canvas with glyph `g`, in the paint the slot was drawn with.
+/// LEDs lit by something else (drawn segments) are left alone.
+inline void paint_slot(Canvas &cv, int slot, uint8_t g) {
+  const int f = slot_field(slot), pos = slot - SLOT_START[f];
+  const uint8_t paint = cv.slot_paint[slot] ? cv.slot_paint[slot] : field_paint(f);
+  auto set = [paint](uint8_t &led, bool on) {
+    if (on)
+      led = paint;
+    else if (led == paint)
+      led = OFF;
+  };
+  for (int seg = 0; seg < 7; seg++) {
+    const bool on = (g >> seg) & 1;
+    if (f == F_BIG) {
+      set(cv.a[BIG_DIGITS[pos][seg].first], on);
+      set(cv.a[BIG_DIGITS[pos][seg].second], on);
+    } else {
+      set(cv.b[(f == F_DATE ? DATE_DIGITS[pos] : SMALL_DIGITS[pos])[seg]], on);
+    }
+  }
+}
+
+
+class Animator {
+ public:
+  /// Start of a frame: nothing animating yet.
+  void begin() { this->busy_[0] = this->busy_[1] = false; }
+  /// Chain 0 (A, big digits) or 1 (B, rows) is mid-animation: send it every frame.
+  bool busy(int chain) const { return this->busy_[chain]; }
+
+  /// Roll, on the canvas (before colourise).
+  void roll(Canvas &cv, int anim, uint32_t length_ms, uint32_t now) {
+    for (int s = 0; s < N_SLOTS; s++) {
+      const uint8_t g = cv.glyph[s];
+      if (!this->started_ || anim != ANIM_ROLL || ((cv.still >> slot_field(s)) & 1)) {
+        this->to_[s] = g;  // follow along, so turning Roll on later doesn't animate everything
+        this->rolling_[s] = false;
+        continue;
+      }
+      if (g != this->to_[s]) {
+        this->from_[s] = this->to_[s];
+        this->to_[s] = g;
+        this->since_[s] = now;
+        this->rolling_[s] = true;
+      }
+      if (!this->rolling_[s])
+        continue;
+      const uint32_t age = now - this->since_[s];
+      if (age >= length_ms) {
+        this->rolling_[s] = false;
+        continue;
+      }
+      if (age * 3 < length_ms)
+        paint_slot(cv, s, half_up(this->from_[s]));
+      else if (age * 3 < length_ms * 2)
+        paint_slot(cv, s, half_down(g));
+      this->busy_[slot_field(s) == F_BIG ? 0 : 1] = true;
+    }
+    this->started_ = true;
+  }
+
+  /// Fade, on the colours (after colourise). With another animation, LEDs switch at once.
+  void fade(const Canvas &cv, Frame &fa, Frame &fb, int anim, uint32_t length_ms, uint32_t now) {
+    init_fields();
+    const uint32_t dt = now - this->last_ms_;
+    this->last_ms_ = now;
+    const float step = anim == ANIM_FADE ? (float) dt / (float) std::max<uint32_t>(length_ms, 1) : 1.0f;
+    fade_chain_(cv.a, fa, FIELD_A, NA, this->lvl_a_, this->held_a_, cv.still, step, this->busy_[0]);
+    fade_chain_(cv.b, fb, FIELD_B, NB, this->lvl_b_, this->held_b_, cv.still, step, this->busy_[1]);
+  }
+
+ protected:
+  static void fade_chain_(const uint8_t *role, Frame &f, const uint8_t *field, int n, float *lvl, Color *held,
+                          uint8_t still, float step, bool &busy) {
+    for (int i = 0; i < n; i++) {
+      const bool lit = role[i] != OFF;
+      if (lit)
+        held[i] = f[i];  // the colour it has (effects keep running while it fades in)
+      float &l = lvl[i];
+      if (step >= 1.0f || field[i] == NO_FIELD || ((still >> field[i]) & 1))
+        l = lit ? 1.0f : 0.0f;
+      else
+        l = lit ? std::min(1.0f, l + step) : std::max(0.0f, l - step);
+      if (l > 0.0f && l < 1.0f)
+        busy = true;
+      f[i] = l >= 1.0f ? held[i] : scaled(held[i], l * l);  // squared: looks even to the eye
+    }
+  }
+
+  bool started_{false};
+  bool busy_[2]{};
+  uint8_t from_[N_SLOTS]{}, to_[N_SLOTS]{};
+  uint32_t since_[N_SLOTS]{};
+  bool rolling_[N_SLOTS]{};
+  uint32_t last_ms_{0};
+  float lvl_a_[NA]{}, lvl_b_[NB]{};
+  Color held_a_[NA], held_b_[NB];
+};
+
+/// "On the hour": true for `length_ms` after the clock reaches hh:00. Counted in UTC hours, and
+/// only when a new one starts: not at boot or first sync, not when a timezone change moves the
+/// local hour, not twice when NTP steps the time back across hh:00.
+class HourChime {
+ public:
+  bool active(uint32_t now, uint32_t length_ms) {
+    struct tm t;
+    int ms;
+    bool dst;
+    if (local_now(t, ms, dst)) {
+      const uint32_t hour = utc_seconds() / 3600;
+      if (hour > this->latest_) {
+        if (this->latest_ != 0 && t.tm_min == 0) {
+          this->start_ = now;
+          this->on_ = true;
+        }
+        this->latest_ = hour;
+      }
+    }
+    if (this->on_ && now - this->start_ >= length_ms)
+      this->on_ = false;
+    return this->on_;
+  }
+
+ protected:
+  uint32_t latest_{0};  // latest UTC hour seen (0 = none yet)
+  uint32_t start_{0};
+  bool on_{false};
+};
+
+// =============================================================== presets
+//
+// Like WLED: the entities hold the live settings; a preset is a saved copy of them.
+// Loading one sets the entities; changing any setting it covers makes the Preset select
+// show "Custom" until it is saved (over the preset, or under a new name).
+// Every preset sets the layout (areas, colon, icons) and the behaviour (animation,
+// alternate view, on the hour). Optionally (flags) also colours + effect, brightness, and
+// the custom text (saved automatically when an area shows it). A daily schedule can load
+// presets at set times.
+// Storage: one NVS entry per slot via ESPHome's preferences (saving a preset writes only
+// that slot), plus one small entry for the active preset and the schedule.
+//
+// Thread safety: the web server reads select options from its own task. The option tables
+// therefore live as long as the store and are only ever repointed, never freed.
+
+constexpr int MAX_PRESETS = 16;
+constexpr int PRESET_NAME_LEN = 47;  // bytes (accented letters take 2) = max_length of "Preset name"
+constexpr int PRESET_TEXT_LEN = 40;  // bytes = max_length of "Custom text"
+constexpr int N_SCHEDULE = 4;
+constexpr uint8_t PRESET_FORMAT = 2;
+enum PresetFlag : uint8_t { PF_LOOK = 1, PF_BRIGHTNESS = 2, PF_TEXT = 4 };
+static const char *const CUSTOM = "Custom";
+static const char *const OFF_OPTION = "Off";  // schedule entry that loads nothing
+
+/// One saved screen, stored byte for byte (bytes only: no padding, field order is stable).
+/// New settings go into `spare`, where 0 must mean "as before", so saved presets stay valid.
+struct PresetData {
+  uint8_t format;                    // PRESET_FORMAT; 0 = empty slot
+  char name[PRESET_NAME_LEN + 1];
+  uint8_t flags;                     // PresetFlag
+  // layout: always
+  uint8_t big, date, small, colon, dst_icon, weekday;
+  // PF_LOOK
+  uint8_t effect, speed, accent_icons;
+  uint8_t main[3];                   // Display colour, normalised (brightest channel 255)...
+  uint8_t main_cb;                   // ...times its colour brightness (Home Assistant sets it for dark colours)
+  uint8_t accent[3];
+  // PF_BRIGHTNESS
+  uint8_t brightness;                // 1..255
+  // PF_TEXT
+  char text[PRESET_TEXT_LEN + 1];
+  // behaviour: always
+  uint8_t anim;                      // Animation
+  uint8_t anim_10ms;                 // animation time in 10 ms
+  uint8_t alt_big, alt_date, alt_small;  // ALT_SAME or content + 1
+  uint8_t alt_every, alt_for;        // seconds
+  uint8_t hourly;                    // Hourly
+  // added later, in what were spare bytes (0 = as before)
+  uint8_t area_colours;              // PF_LOOK: 2 bits each, big / date / small / drawn (AreaColour; drawn XOR 1)
+  uint8_t icon_modes;                // always: 2 bits each, PM / °C°F / M+D (IconMode)
+  uint8_t draw[DRAW_BYTES];          // always: drawn segments (Drawing)
+  uint8_t spare[15];
+};
+static_assert(sizeof(PresetData) == 148, "PresetData is stored in flash: add fields only through `spare`");
+
+constexpr uint8_t DEFAULT_ANIM_10MS = 45, DEFAULT_ALT_EVERY = 30, DEFAULT_ALT_FOR = 5;
+
+/// Fill in what 0 means for fields that can't be 0 (and future fields added from `spare`).
+inline void normalise(PresetData &p) {
+  if (p.anim_10ms == 0)
+    p.anim_10ms = DEFAULT_ANIM_10MS;
+  if (p.alt_every == 0)
+    p.alt_every = DEFAULT_ALT_EVERY;
+  if (p.alt_for == 0)
+    p.alt_for = DEFAULT_ALT_FOR;
+  if (p.main_cb == 0)
+    p.main_cb = 255;
+  if (p.brightness == 0)
+    p.brightness = 1;
+}
+
+inline bool shows_text(const PresetData &p) {
+  return p.big == BIG_TEXT || p.date == DATE_TEXT || p.small == SMALL_TEXT;
+}
+
+inline void copy_name(char *dst, size_t size, const std::string &src) {
+  snprintf(dst, size, "%s", src.c_str());
+}
+
+inline PresetData layout_preset(const char *name, uint8_t big, uint8_t date, uint8_t small, bool weekday,
+                                uint8_t colon = COLON_BLINK, uint8_t dst_icon = DSTICON_SYNCED) {
+  PresetData p{};
+  p.format = PRESET_FORMAT;
+  copy_name(p.name, sizeof(p.name), name);
+  p.big = big;
+  p.date = date;
+  p.small = small;
+  p.weekday = weekday;
+  p.colon = colon;
+  p.dst_icon = dst_icon;
+  p.speed = 4;
+  normalise(p);
+  return p;
+}
+
+/// The built-in presets: the old fixed screens, plus Night. They set the layout (areas,
+/// weekday LEDs, colon blinking, DST icon on when synced) and no animations; only Night
+/// also sets colours and brightness.
+inline std::vector<PresetData> default_presets() {
+  std::vector<PresetData> v = {
+      layout_preset("Clock", BIG_TIME, DATE_DATE, SMALL_SECONDS, true),
+      layout_preset("Clock + temperature", BIG_TIME, DATE_DATE, SMALL_TEMP, true),
+      layout_preset("Precise", BIG_TIME, DATE_MILLIS, SMALL_SECONDS, true),
+      layout_preset("Seconds", BIG_MMSS, DATE_DATE, SMALL_TEMP, true),
+      layout_preset("Minimal", BIG_TIME, DATE_OFF, SMALL_OFF, false),
+      layout_preset("Countdown", BIG_COUNTDOWN, DATE_DATE, SMALL_SECONDS, true),
+  };
+  // Night: time only, steady colon, dim red.
+  PresetData night = layout_preset("Night", BIG_TIME, DATE_OFF, SMALL_OFF, false, COLON_ON, DSTICON_OFF);
+  night.flags = PF_LOOK | PF_BRIGHTNESS;
+  night.effect = E_SOLID;
+  night.main[0] = night.accent[0] = 255;
+  night.brightness = 20;  // ~8 %
+  v.push_back(night);
+  return v;
+}
+
+/// The entities a preset reads and sets; bound once at boot (on_boot in ledclock.yaml).
+struct Controls {
+  esphome::select::Select *preset{}, *big{}, *date{}, *small{}, *colon{}, *dst_icon{}, *effect{};
+  esphome::select::Select *anim{}, *alt_big{}, *alt_date{}, *alt_small{}, *hourly{};
+  esphome::select::Select *big_colour{}, *date_colour{}, *small_colour{}, *draw_colour{};
+  esphome::select::Select *pm_icon{}, *unit_icons{}, *md_icons{};
+  esphome::switch_::Switch *weekday{}, *accent_icons{}, *with_look{}, *with_brightness{};
+  esphome::number::Number *speed{}, *anim_ms{}, *alt_every{}, *alt_for{};
+  esphome::light::LightState *display{}, *accent{};
+  esphome::text::Text *text{}, *name{}, *draw{};
+  esphome::text_sensor::TextSensor *status{};
+  esphome::select::Select *sched_preset[N_SCHEDULE]{};
+  esphome::datetime::TimeEntity *sched_time[N_SCHEDULE]{};
+};
+inline Controls &controls() {
+  static Controls c;
+  return c;
+}
+
+inline uint8_t to_u8(float v) { return (uint8_t) lroundf(std::min(1.0f, std::max(0.0f, v)) * 255.0f); }
+inline uint8_t num_u8(esphome::number::Number *n, float scale = 1.0f) {
+  return (uint8_t) std::min(255L, std::max(0L, lroundf(n->state / scale)));
+}
+inline uint8_t index_of(esphome::select::Select *s) { return (uint8_t) s->active_index().value_or(0); }
+
+/// The live settings, as a preset with every part included.
+inline PresetData capture() {
+  const Controls &c = controls();
+  PresetData p{};
+  p.format = PRESET_FORMAT;
+  p.big = index_of(c.big);
+  p.date = index_of(c.date);
+  p.small = index_of(c.small);
+  p.colon = index_of(c.colon);
+  p.dst_icon = index_of(c.dst_icon);
+  p.weekday = c.weekday->state;
+  p.effect = index_of(c.effect);
+  p.speed = num_u8(c.speed);
+  p.accent_icons = c.accent_icons->state;
+  p.anim = index_of(c.anim);
+  p.anim_10ms = num_u8(c.anim_ms, 10.0f);
+  p.alt_big = index_of(c.alt_big);
+  p.alt_date = index_of(c.alt_date);
+  p.alt_small = index_of(c.alt_small);
+  p.alt_every = num_u8(c.alt_every);
+  p.alt_for = num_u8(c.alt_for);
+  p.hourly = index_of(c.hourly);
+  // Drawn colour stored XOR 1, so 0 (presets saved before it existed) = Accent, the default
+  p.area_colours = (uint8_t) (index_of(c.big_colour) | index_of(c.date_colour) << 2 | index_of(c.small_colour) << 4 |
+                              (index_of(c.draw_colour) ^ 1) << 6);
+  p.icon_modes = (uint8_t) (index_of(c.pm_icon) | index_of(c.unit_icons) << 2 | index_of(c.md_icons) << 4);
+  memcpy(p.draw, Drawing::from_hex(c.draw->state).bits, DRAW_BYTES);
+  // remote_values = where the light is going (not mid-transition)
+  const auto &dv = c.display->remote_values;
+  p.main[0] = to_u8(dv.get_red());
+  p.main[1] = to_u8(dv.get_green());
+  p.main[2] = to_u8(dv.get_blue());
+  p.main_cb = to_u8(dv.get_color_brightness());
+  p.brightness = to_u8(dv.get_brightness());  // 0 when switched off by brightness: normalise() makes it 1
+  const auto &av = c.accent->remote_values;
+  p.accent[0] = to_u8(av.get_red());
+  p.accent[1] = to_u8(av.get_green());
+  p.accent[2] = to_u8(av.get_blue());
+  copy_name(p.text, sizeof(p.text), c.text->state);
+  normalise(p);
+  return p;
+}
+
+/// Do the live settings still match everything preset `p` sets?
+inline bool matches(const PresetData &p, const PresetData &live) {
+  if (p.big != live.big || p.date != live.date || p.small != live.small || p.colon != live.colon ||
+      p.dst_icon != live.dst_icon || p.weekday != live.weekday)
+    return false;
+  if (p.anim != live.anim || p.anim_10ms != live.anim_10ms || p.alt_big != live.alt_big ||
+      p.alt_date != live.alt_date || p.alt_small != live.alt_small || p.alt_every != live.alt_every ||
+      p.alt_for != live.alt_for || p.hourly != live.hourly || p.icon_modes != live.icon_modes ||
+      memcmp(p.draw, live.draw, DRAW_BYTES) != 0)
+    return false;
+  if ((p.flags & PF_LOOK) &&
+      (p.effect != live.effect || p.speed != live.speed || p.accent_icons != live.accent_icons ||
+       memcmp(p.main, live.main, 3) != 0 || p.main_cb != live.main_cb || memcmp(p.accent, live.accent, 3) != 0 ||
+       p.area_colours != live.area_colours))
+    return false;
+  if ((p.flags & PF_BRIGHTNESS) && p.brightness != live.brightness)
+    return false;
+  if ((p.flags & PF_TEXT) && strcmp(p.text, live.text) != 0)
+    return false;
+  return true;
+}
+
+/// Set the entities to preset `p` (the light on/off state is left alone).
+inline void apply(const PresetData &p) {
+  const Controls &c = controls();
+  c.big->make_call().set_index(p.big).perform();
+  c.date->make_call().set_index(p.date).perform();
+  c.small->make_call().set_index(p.small).perform();
+  c.colon->make_call().set_index(p.colon).perform();
+  c.dst_icon->make_call().set_index(p.dst_icon).perform();
+  p.weekday ? c.weekday->turn_on() : c.weekday->turn_off();
+  c.anim->make_call().set_index(p.anim).perform();
+  c.anim_ms->make_call().set_value(p.anim_10ms * 10.0f).perform();
+  c.alt_big->make_call().set_index(p.alt_big).perform();
+  c.alt_date->make_call().set_index(p.alt_date).perform();
+  c.alt_small->make_call().set_index(p.alt_small).perform();
+  c.alt_every->make_call().set_value(p.alt_every).perform();
+  c.alt_for->make_call().set_value(p.alt_for).perform();
+  c.hourly->make_call().set_index(p.hourly).perform();
+  c.pm_icon->make_call().set_index(p.icon_modes & 3).perform();
+  c.unit_icons->make_call().set_index((p.icon_modes >> 2) & 3).perform();
+  c.md_icons->make_call().set_index((p.icon_modes >> 4) & 3).perform();
+  Drawing d;
+  memcpy(d.bits, p.draw, DRAW_BYTES);
+  c.draw->make_call().set_value(d.to_hex()).perform();
+  if (p.flags & PF_LOOK) {
+    c.big_colour->make_call().set_index(p.area_colours & 3).perform();
+    c.date_colour->make_call().set_index((p.area_colours >> 2) & 3).perform();
+    c.small_colour->make_call().set_index((p.area_colours >> 4) & 3).perform();
+    c.draw_colour->make_call().set_index(((p.area_colours >> 6) & 3) ^ 1).perform();
+    c.effect->make_call().set_index(p.effect).perform();
+    c.speed->make_call().set_value(p.speed).perform();
+    p.accent_icons ? c.accent_icons->turn_on() : c.accent_icons->turn_off();
+    c.accent->make_call().set_rgb(p.accent[0] / 255.0f, p.accent[1] / 255.0f, p.accent[2] / 255.0f).perform();
+  }
+  if (p.flags & (PF_LOOK | PF_BRIGHTNESS)) {
+    auto call = c.display->make_call();
+    if (p.flags & PF_LOOK) {
+      call.set_rgb(p.main[0] / 255.0f, p.main[1] / 255.0f, p.main[2] / 255.0f);
+      call.set_color_brightness(p.main_cb / 255.0f);
+    }
+    if (p.flags & PF_BRIGHTNESS)
+      call.set_brightness(p.brightness / 255.0f);
+    call.perform();
+  }
+  if (p.flags & PF_TEXT)
+    c.text->make_call().set_value(p.text).perform();
+  // What it includes, so Save keeps that
+  (p.flags & PF_LOOK) ? c.with_look->turn_on() : c.with_look->turn_off();
+  (p.flags & PF_BRIGHTNESS) ? c.with_brightness->turn_on() : c.with_brightness->turn_off();
+  c.name->make_call().set_value(p.name).perform();
+}
+
+/// The preset slots, the Preset and schedule selects' options, the active preset, the schedule.
+class PresetStore {
+ public:
+  void setup() {
+    // Format 1 (one day of development, 24-byte names) used "ledclock_presets"; not migrated.
+    const uint32_t base = esphome::fnv1_hash("ledclock_presets_v2");
+    for (int i = 0; i < MAX_PRESETS; i++) {
+      this->pref_[i] = esphome::global_preferences->make_preference<PresetData>(base + i);
+      if (!this->pref_[i].load(&this->slot_[i]) || this->slot_[i].format != PRESET_FORMAT)
+        this->slot_[i] = PresetData{};
+      this->slot_[i].name[PRESET_NAME_LEN] = this->slot_[i].text[PRESET_TEXT_LEN] = '\0';
+      if (this->used(i))
+        normalise(this->slot_[i]);
+    }
+    this->pref_meta_ = esphome::global_preferences->make_preference<Meta>(base - 1);
+    if (!this->pref_meta_.load(&this->meta_) || !this->meta_.seeded) {
+      // First boot: the built-in presets, once (deleting them all later sticks)
+      this->meta_ = Meta{};
+      memset(this->meta_.sched, -1, sizeof(this->meta_.sched));
+      this->meta_.seeded = 1;
+      this->restore_defaults(false);
+      this->meta_.active = 0;
+      this->save_meta_(true);
+    }
+    for (auto &k : this->meta_.sched)
+      if (!this->used(k))
+        k = -1;
+    if (!this->used(this->meta_.active))
+      this->meta_.active = -1;
+    this->rebuild_options();
+    // Live settings restored from before the reboot: show the active preset only if they match it
+    const int active = this->meta_.active;
+    this->show(active >= 0 && matches(this->slot_[active], capture()) ? active : -1);
+    if (active >= 0)
+      controls().name->make_call().set_value(this->slot_[active].name).perform();
+    ESP_LOGI("preset", "%d presets, active: %s", this->count(), active >= 0 ? this->slot_[active].name : "none");
+  }
+
+  /// Preset select changed to option `index` (by the user, Home Assistant or the schedule).
+  /// Returns the name of the preset it loaded, or nullptr (our own update, or "Custom").
+  const char *on_select(size_t index) {
+    if (this->quiet_)
+      return nullptr;
+    if (index >= this->order_.size()) {
+      this->shown_ = -1;  // "Custom": nothing to load
+      return nullptr;
+    }
+    const int slot = this->order_[index];
+    this->shown_ = slot;
+    this->set_active_(slot);
+    apply(this->slot_[slot]);
+    this->status_(std::string("Loaded ") + this->slot_[slot].name);
+    return this->slot_[slot].name;
+  }
+
+  /// Load preset `slot` through the select, as if picked there.
+  void load(int slot) {
+    for (size_t k = 0; k < this->order_.size(); k++)
+      if (this->order_[k] == slot)
+        controls().preset->make_call().set_index(k).perform();
+  }
+
+  // ---- schedule: entry k loads a preset at a time of day (daily)
+
+  /// Schedule entry k's preset select changed to option `index` (0 = Off).
+  void on_schedule_select(int k, size_t index) {
+    if (this->quiet_ || k < 0 || k >= N_SCHEDULE)
+      return;
+    this->meta_.sched[k] = index >= 1 && index <= this->order_.size() ? this->order_[index - 1] : -1;
+    this->save_meta_(false);
+  }
+
+  /// Every second: entries whose time is this minute load their preset (once per minute).
+  void tick_schedule() {
+    struct tm t;
+    int ms;
+    bool dst;
+    if (!local_now(t, ms, dst))
+      return;  // no time yet
+    // Once per new UTC minute: a time stepped back by NTP doesn't load a preset twice.
+    // (The repeated hour of the autumn DST change can still match an entry at 02:xx twice.)
+    const uint32_t minute = utc_seconds() / 60;
+    if (minute <= this->latest_minute_)
+      return;
+    this->latest_minute_ = minute;
+    for (int k = 0; k < N_SCHEDULE; k++) {
+      const auto *te = controls().sched_time[k];
+      const int slot = this->meta_.sched[k];
+      if (this->used(slot) && te->has_state() && te->hour == t.tm_hour && te->minute == t.tm_min) {
+        ESP_LOGI("preset", "Schedule %d: %02d:%02d, loading %s", k + 1, t.tm_hour, t.tm_min, this->slot_[slot].name);
+        this->load(slot);
+      }
+    }
+  }
+
+  /// Every second: a setting changed away from the active preset -> show "Custom".
+  void check() {
+    if (this->shown_ >= 0 && !matches(this->slot_[this->shown_], capture()))
+      this->show(-1);
+  }
+
+  /// Save the live settings as `name`: over the preset with that name, else into a free slot.
+  void save(std::string name) {
+    name = trimmed_(name);
+    if (name.empty())
+      name = this->meta_.active >= 0 ? this->slot_[this->meta_.active].name : "Preset";
+    if (!this->valid_name_(name))
+      return;
+    int slot = this->find(name);
+    if (slot < 0)
+      slot = this->free_slot_();
+    if (slot < 0) {
+      this->status_("Not saved: all " + std::to_string(MAX_PRESETS) + " presets used (delete one)");
+      return;
+    }
+    const Controls &c = controls();
+    PresetData p = capture();
+    copy_name(p.name, sizeof(p.name), name);
+    p.flags = (c.with_look->state ? PF_LOOK : 0) | (c.with_brightness->state ? PF_BRIGHTNESS : 0) |
+              (shows_text(p) ? PF_TEXT : 0);
+    const bool existed = this->used(slot);
+    this->set_active_(slot);  // before write_(): its sync() stores both
+    this->write_(slot, p);
+    this->rebuild_options();
+    this->show(slot);
+    c.name->make_call().set_value(p.name).perform();
+    this->status_(std::string(existed ? "Saved over " : "Saved new preset ") + p.name);
+  }
+
+  /// Rename the active preset to `name`.
+  void rename(std::string name) {
+    name = trimmed_(name);
+    const int slot = this->meta_.active;
+    if (slot < 0) {
+      this->status_("Not renamed: no preset loaded");
+      return;
+    }
+    const std::string old = this->slot_[slot].name;
+    if (name == old) {
+      this->status_("Not renamed: type the new name first");
+      return;
+    }
+    if (!this->valid_name_(name))
+      return;
+    if (this->find(name) >= 0) {
+      this->status_("Not renamed: " + name + " already exists");
+      return;
+    }
+    PresetData p = this->slot_[slot];
+    copy_name(p.name, sizeof(p.name), name);
+    this->write_(slot, p);
+    this->rebuild_options();
+    this->show(this->shown_);
+    this->status_("Renamed " + old + " to " + name);
+  }
+
+  /// Delete the preset called `name`.
+  void erase(std::string name) {
+    name = trimmed_(name);
+    const int slot = this->find(name);
+    if (slot < 0) {
+      this->status_("Not deleted: no preset called " + name);
+      return;
+    }
+    for (auto &k : this->meta_.sched)  // schedule entries that loaded it: off
+      if (k == slot)
+        k = -1;
+    if (this->meta_.active == slot)
+      this->meta_.active = -1;
+    this->save_meta_(false);
+    this->write_(slot, PresetData{});  // syncs both
+    const int shown = this->shown_ == slot ? -1 : this->shown_;
+    this->rebuild_options();
+    this->show(shown);
+    this->status_("Deleted " + name);
+  }
+
+  /// Put the built-in presets back (over presets with the same name); others are kept.
+  void restore_defaults(bool report = true) {
+    int done = 0;
+    std::string skipped;
+    for (const auto &d : default_presets()) {
+      int slot = this->find(d.name);
+      if (slot < 0)
+        slot = this->free_slot_();
+      if (slot < 0) {
+        skipped += std::string(skipped.empty() ? "" : ", ") + d.name;
+        continue;
+      }
+      this->write_(slot, d);
+      done++;
+    }
+    if (!report)
+      return;
+    this->rebuild_options();
+    this->show(this->shown_ >= 0 && matches(this->slot_[this->shown_], capture()) ? this->shown_ : -1);
+    this->status_("Restored " + std::to_string(done) + " built-in presets" +
+                  (skipped.empty() ? "" : "; no free slot for " + skipped));
+  }
+
+  bool used(int i) const { return i >= 0 && i < MAX_PRESETS && this->slot_[i].format == PRESET_FORMAT; }
+  int count() const {
+    int n = 0;
+    for (int i = 0; i < MAX_PRESETS; i++)
+      n += this->used(i);
+    return n;
+  }
+  int find(const std::string &name) const {
+    for (int i = 0; i < MAX_PRESETS; i++)
+      if (this->used(i) && name == this->slot_[i].name)
+        return i;
+    return -1;
+  }
+
+  /// Options: Preset = used slots in slot order, then "Custom"; schedule = "Off", then the
+  /// same presets. The selects keep an index, so every select is re-shown afterwards.
+  void rebuild_options() {
+    this->order_.clear();
+    for (int i = 0; i < MAX_PRESETS; i++)
+      if (this->used(i))
+        this->order_.push_back(i);
+    const size_t n = this->order_.size();
+    // Unused entries stay valid strings too (see thread safety above)
+    for (int i = 0; i <= MAX_PRESETS; i++) {
+      this->preset_opts_[i] = i < (int) n ? this->slot_[this->order_[i]].name : CUSTOM;
+      this->sched_opts_[i] = i >= 1 && i <= (int) n ? this->slot_[this->order_[i - 1]].name : OFF_OPTION;
+    }
+    controls().preset->traits.set_options_static(this->preset_opts_, n + 1);
+    for (int k = 0; k < N_SCHEDULE; k++) {
+      auto *sel = controls().sched_preset[k];
+      sel->traits.set_options_static(this->sched_opts_, n + 1);
+      size_t index = 0;
+      for (size_t j = 0; j < n; j++)
+        if (this->order_[j] == this->meta_.sched[k])
+          index = j + 1;
+      this->quiet_ = true;
+      sel->publish_state(index);
+      this->quiet_ = false;
+    }
+  }
+
+  /// Show preset `slot` on the select (-1 = Custom) without loading it.
+  void show(int slot) {
+    size_t index = this->order_.size();  // Custom
+    for (size_t k = 0; k < this->order_.size(); k++)
+      if (this->order_[k] == slot)
+        index = k;
+    this->shown_ = index < this->order_.size() ? slot : -1;
+    this->quiet_ = true;
+    controls().preset->publish_state(index);
+    this->quiet_ = false;
+  }
+
+ protected:
+  struct Meta {
+    uint8_t seeded;             // built-ins written (first boot done)
+    int8_t active;              // last loaded/saved preset (what Save and Rename act on), -1 = none
+    int8_t sched[N_SCHEDULE];   // preset slot each schedule entry loads, -1 = off
+  };
+
+  static std::string trimmed_(const std::string &s) {
+    const size_t a = s.find_first_not_of(' '), b = s.find_last_not_of(' ');
+    return a == std::string::npos ? "" : s.substr(a, b - a + 1);
+  }
+  bool valid_name_(const std::string &name) {
+    if (name.empty() || name == CUSTOM || name == OFF_OPTION) {
+      this->status_(name.empty() ? "Type a name first" : "\"" + name + "\" is reserved; pick another name");
+      return false;
+    }
+    return true;
+  }
+  int free_slot_() const {
+    for (int i = 0; i < MAX_PRESETS; i++)
+      if (!this->used(i))
+        return i;
+    return -1;
+  }
+  void write_(int slot, const PresetData &p) {
+    this->slot_[slot] = p;
+    this->pref_[slot].save(&this->slot_[slot]);
+    esphome::global_preferences->sync();  // now, not at the next periodic flush
+  }
+  void save_meta_(bool sync) {
+    this->pref_meta_.save(&this->meta_);
+    if (sync)
+      esphome::global_preferences->sync();
+  }
+  void set_active_(int slot) {
+    this->meta_.active = (int8_t) slot;
+    this->save_meta_(false);  // loads: the periodic flush is enough
+  }
+  void status_(const std::string &s) {
+    ESP_LOGI("preset", "%s", s.c_str());
+    controls().status->publish_state(s);
+  }
+
+  PresetData slot_[MAX_PRESETS]{};
+  esphome::ESPPreferenceObject pref_[MAX_PRESETS];
+  esphome::ESPPreferenceObject pref_meta_;
+  Meta meta_{0, -1, {-1, -1, -1, -1}};
+  const char *preset_opts_[MAX_PRESETS + 1]{};
+  const char *sched_opts_[MAX_PRESETS + 1]{};
+  std::vector<int> order_;   // option index -> slot
+  uint32_t latest_minute_{0};  // latest UTC minute the schedule looked at
+  int shown_{-1};            // preset the select shows (-1 = Custom)
+  bool quiet_{false};
+};
+
+inline PresetStore &presets() {
+  static PresetStore s;
+  return s;
 }
 
 // =============================================================== timezones

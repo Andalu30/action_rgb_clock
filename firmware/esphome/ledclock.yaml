@@ -8,13 +8,20 @@
 # selected mode is drawn; each chain is sent every time (Smooth) or only when it changes (Calm).
 #
 # Modes: Live (always at boot) | Test | Off.
-#   Live: a Screen preset (Clock, Clock + temperature, Precise, Seconds, Minimal) or
-#         Custom: choose what the big digits, date row and small row show. Effects,
-#         custom text, messages from Home Assistant, timezone, 12/24 h, °C/°F.
+#   Live: layers, bottom to top (docs/07-display-architecture.md):
+#     1. the screen: what each area shows (Layout), icons, behaviour (animation, alternate
+#        view, on the hour), colours per area. Presets (like WLED's) save and load it.
+#     2. drawn segments: any LEDs the preset lights on top (down to single segments/icons)
+#     3. the countdown, on its area while it runs
+#     4. overlays: messages (Home Assistant, the Message entities, the editor) and pop-ups
+#        (timezone, preset name), each on one area for a while
+#     then colours/effects (with each LED's position on the face) and animations.
+#   Editor: http://<ip>/#editor (editor.js, served by the clock; also a button on the web UI),
+#         with a live preview of what the LEDs show (GET /face, only while an editor asks).
 #   Test: Alive check, Colour cycle, Find LED (see docs/06-led-conversion.md).
-#   Countdown: set minutes/seconds, Start/Pause/Reset (or the start_countdown action);
-#         starting switches to the Countdown screen, Reset (or 1 min after 0) switches back.
 # Home Assistant actions: esphome.ledclock_show_message(message, seconds),
+#   esphome.ledclock_show_text(message, area, seconds, color, blink),
+#   esphome.ledclock_clear_messages(area), esphome.ledclock_set_value(value),
 #   esphome.ledclock_set_temperature(celsius), esphome.ledclock_start_countdown(seconds).
 # Home Assistant event when a countdown reaches 0: esphome.ledclock_countdown_done.
 #
@@ -41,9 +48,56 @@ esphome:
     priority: -100   # after every component's setup, restored settings included
     then:
       - lambda: |-
+          #ifdef USE_WEBSERVER
+          ledclock::add_face_handler();   // GET /face: the editor's live preview
+          #endif
           ledclock::apply_timezone(id(sel_tz).active_index().value_or(0));
           if (!id(txt_ntp).state.empty())
             ESP_LOGI("ntp", "NTP server: %s", ledclock::apply_ntp_server(id(txt_ntp).state));
+          auto &c = ledclock::controls();
+          c.preset = id(sel_preset);
+          c.big = id(sel_big);
+          c.date = id(sel_date);
+          c.small = id(sel_small);
+          c.colon = id(sel_colon);
+          c.dst_icon = id(sel_dst_icon);
+          c.effect = id(sel_effect);
+          c.anim = id(sel_anim);
+          c.anim_ms = id(n_anim_ms);
+          c.alt_big = id(sel_alt_big);
+          c.alt_date = id(sel_alt_date);
+          c.alt_small = id(sel_alt_small);
+          c.alt_every = id(n_alt_every);
+          c.alt_for = id(n_alt_for);
+          c.hourly = id(sel_hourly);
+          c.big_colour = id(sel_big_colour);
+          c.date_colour = id(sel_date_colour);
+          c.small_colour = id(sel_small_colour);
+          c.draw_colour = id(sel_draw_colour);
+          c.pm_icon = id(sel_pm_icon);
+          c.unit_icons = id(sel_unit_icons);
+          c.md_icons = id(sel_md_icons);
+          c.draw = id(txt_draw);
+          ledclock::drawing() = ledclock::Drawing::from_hex(id(txt_draw).state);
+          c.weekday = id(sw_weekday);
+          c.accent_icons = id(sw_accent_icons);
+          c.with_look = id(sw_preset_look);
+          c.with_brightness = id(sw_preset_brightness);
+          c.speed = id(n_speed);
+          c.display = id(display_light);
+          c.accent = id(accent_light);
+          c.text = id(txt_custom);
+          c.name = id(txt_preset_name);
+          c.status = id(ts_preset_status);
+          c.sched_preset[0] = id(sel_sched1);
+          c.sched_preset[1] = id(sel_sched2);
+          c.sched_preset[2] = id(sel_sched3);
+          c.sched_preset[3] = id(sel_sched4);
+          c.sched_time[0] = id(dt_sched1);
+          c.sched_time[1] = id(dt_sched2);
+          c.sched_time[2] = id(dt_sched3);
+          c.sched_time[3] = id(dt_sched4);
+          ledclock::presets().setup();
           id(g_ready) = true;
 
 esp32:
@@ -72,13 +126,44 @@ api:
   reboot_timeout: 0s    # don't reboot when Home Assistant isn't there
   homeassistant_services: true   # lets the clock fire esphome.ledclock_countdown_done
   actions:
+    # Text on the big digits for `seconds` (at least one full pass; 0 = just that, as it always
+    # was); the rest of the face stays. For "until cleared", use show_text with seconds 0.
     - action: show_message
       variables: {message: string, seconds: int}
       then:
-        - script.execute:
-            id: show_msg
-            text: !lambda 'return message;'
-            seconds: !lambda 'return seconds;'
+        - lambda: |-
+            using namespace ledclock;
+            overlays().show(OA_BIG, OS_MESSAGE, PRIORITY_MESSAGE, message, (uint32_t) std::max<int32_t>(1, seconds));
+    # Text on any area. area: big | top | bottom | face | icons (icons: names like "AL1 PM DST").
+    # color: "" (the area's), "accent", "#rrggbb" or red/green/blue/white/yellow/orange/purple/
+    # cyan/pink. In the text, {abg} is one digit with segments a, b and g lit.
+    - action: show_text
+      variables: {message: string, area: string, seconds: int, color: string, blink: bool}
+      then:
+        - lambda: |-
+            using namespace ledclock;
+            Color rgb;
+            const uint8_t colour = parse_colour(color, &rgb);
+            overlays().show(parse_area(area), OS_MESSAGE, PRIORITY_MESSAGE, message, (uint32_t) std::max<int32_t>(0, seconds),
+                            colour, rgb, blink);
+    # Remove messages from an area ("" or "all": every area).
+    - action: clear_messages
+      variables: {area: string}
+      then:
+        - lambda: |-
+            using namespace ledclock;
+            std::string a = area;
+            for (auto &ch : a)
+              ch = (char) tolower(ch);
+            if (a.empty() || a == "all")
+              overlays().clear(-1);
+            else
+              overlays().clear(parse_area(area));
+    # A number for the areas set to "Value" (humidity, CO2, a count...). Kept until replaced.
+    - action: set_value
+      variables: {value: float}
+      then:
+        - lambda: 'id(g_value) = value;'
     - action: set_temperature
       variables: {celsius: float}
       then:
@@ -89,16 +174,23 @@ api:
       variables: {seconds: int}
       then:
         - lambda: 'ledclock::countdown().start(millis(), (uint32_t) std::max<int32_t>(0, seconds) * 1000u);'
-        - script.execute: countdown_show
 
 web_server:
   port: 80
   version: 3
+  # The editor page (http://<ip>/#editor): our own script, added to the stock web UI.
+  # It uses the entities' REST API and event stream, like the stock UI does, plus GET /face
+  # (ledclock::FaceHandler) for its live preview.
+  js_include: editor.js
   sorting_groups:
     - {id: grp_display, name: "Display", sorting_weight: 1}
-    - {id: grp_layout, name: "Layout (Screen: Custom)", sorting_weight: 2}
+    - {id: grp_presets, name: "Presets", sorting_weight: 1.5}
+    - {id: grp_layout, name: "Layout", sorting_weight: 2}
+    - {id: grp_behaviour, name: "Behaviour", sorting_weight: 2.2}
     - {id: grp_countdown, name: "Countdown", sorting_weight: 2.5}
+    - {id: grp_messages, name: "Messages", sorting_weight: 2.7}
     - {id: grp_effects, name: "Colours and effects", sorting_weight: 3}
+    - {id: grp_schedule, name: "Schedule", sorting_weight: 3.5}
     - {id: grp_clock, name: "Clock", sorting_weight: 4}
     - {id: grp_test, name: "Test", sorting_weight: 5}
     - {id: grp_diag, name: "Diagnostics", sorting_weight: 6}
@@ -117,74 +209,14 @@ time:
 
 globals:
   - {id: g_ready, type: bool, initial_value: 'false'}      # boot done: react to setting changes
-  - {id: g_applying, type: bool, initial_value: 'false'}   # a Screen preset is being applied
-  - {id: g_msg, type: std::string, initial_value: '""'}    # message on the big digits
-  - {id: g_msg_start, type: uint32_t, initial_value: '0'}
-  - {id: g_msg_until, type: uint32_t, initial_value: '0'}
   - {id: g_temp, type: float, initial_value: 'NAN'}        # from Home Assistant, °C
   - {id: g_temp_at, type: uint32_t, initial_value: '0'}    # when it arrived (0 = never)
   - {id: g_text_since, type: uint32_t, initial_value: '0'} # custom text changed (scroll start)
-  # Screen before a countdown switched to the Countdown screen (-1 = nothing to restore)
-  - {id: g_prev_screen, type: int, initial_value: '-1'}
-  - {id: g_prev_big, type: int, initial_value: '0'}
-  - {id: g_prev_date, type: int, initial_value: '0'}
-  - {id: g_prev_small, type: int, initial_value: '0'}
-  - {id: g_prev_weekday, type: bool, initial_value: 'true'}
+  - {id: g_value, type: float, initial_value: 'NAN'}       # from Home Assistant (set_value)
+  # Presets live in ledclock.h (PresetStore): one flash entry per slot. Messages and pop-ups:
+  # ledclock::overlays().
 
 script:
-  # Show a message on the big digits for `seconds` (at least one full scroll).
-  - id: show_msg
-    mode: restart
-    parameters: {text: string, seconds: int}
-    then:
-      - lambda: |-
-          const uint32_t pass = (ledclock::to_glyphs(text).size() + 4) * ledclock::SCROLL_MS;
-          id(g_msg) = text;
-          id(g_msg_start) = millis();
-          id(g_msg_until) = millis() + std::max<uint32_t>(pass, std::max(0, seconds) * 1000);
-  # A layout setting changed by hand: if it no longer matches the Screen preset, Screen = Custom.
-  - id: check_screen
-    then:
-      - lambda: |-
-          using namespace ledclock;
-          if (!id(g_ready) || id(g_applying)) return;
-          const int i = id(sel_screen).active_index().value_or(N_PRESETS);
-          if (i >= N_PRESETS) return;
-          const auto &p = PRESETS[i];
-          if (id(sel_big).active_index().value_or(0) != p.big || id(sel_date).active_index().value_or(0) != p.date ||
-              id(sel_small).active_index().value_or(0) != p.small || id(sw_weekday).state != p.weekday)
-            id(sel_screen).make_call().set_index(N_PRESETS).perform();
-  # Countdown started: show it, remembering the current screen (unless it already shows one).
-  - id: countdown_show
-    then:
-      - lambda: |-
-          using namespace ledclock;
-          if (id(sel_big).active_index().value_or(0) == BIG_COUNTDOWN) return;
-          id(g_prev_screen) = id(sel_screen).active_index().value_or(0);
-          id(g_prev_big) = id(sel_big).active_index().value_or(0);
-          id(g_prev_date) = id(sel_date).active_index().value_or(0);
-          id(g_prev_small) = id(sel_small).active_index().value_or(0);
-          id(g_prev_weekday) = id(sw_weekday).state;
-          id(sel_screen).make_call().set_index(PRESET_COUNTDOWN).perform();
-  # Back to the screen from before the countdown, if it switched.
-  - id: countdown_restore
-    then:
-      - lambda: |-
-          using namespace ledclock;
-          const int prev = id(g_prev_screen);
-          if (prev < 0) return;
-          id(g_prev_screen) = -1;
-          if (prev < N_PRESETS) {   // a preset: selecting it sets the areas
-            id(sel_screen).make_call().set_index(prev).perform();
-            return;
-          }
-          id(g_applying) = true;    // Custom: put its areas back
-          id(sel_screen).make_call().set_index(N_PRESETS).perform();
-          id(sel_big).make_call().set_index(id(g_prev_big)).perform();
-          id(sel_date).make_call().set_index(id(g_prev_date)).perform();
-          id(sel_small).make_call().set_index(id(g_prev_small)).perform();
-          if (id(g_prev_weekday)) id(sw_weekday).turn_on(); else id(sw_weekday).turn_off();
-          id(g_applying) = false;
   - id: countdown_done
     then:
       - homeassistant.event:
@@ -254,6 +286,48 @@ light:
     initial_state: {state: true, red: 0%, green: 0%, blue: 0%}
     power_estimation: {max_current_ma: 500}
 
+datetime:
+  - platform: template
+    id: dt_sched1
+    type: time
+    name: Schedule 1 at
+    icon: mdi:clock-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "23:00:00"
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 1}
+  - platform: template
+    id: dt_sched2
+    type: time
+    name: Schedule 2 at
+    icon: mdi:clock-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "07:00:00"
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 3}
+  - platform: template
+    id: dt_sched3
+    type: time
+    name: Schedule 3 at
+    icon: mdi:clock-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "12:00:00"
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 5}
+  - platform: template
+    id: dt_sched4
+    type: time
+    name: Schedule 4 at
+    icon: mdi:clock-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "18:00:00"
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 7}
+
 text:
   - platform: template
     id: txt_custom
@@ -266,6 +340,42 @@ text:
     initial_value: "HELLO"
     on_value: [lambda: 'id(g_text_since) = millis();']
     web_server: {sorting_group_id: grp_display, sorting_weight: 4}
+  # Drawn segments: LEDs lit on top of the screen (saved in presets). 29 hex digits, LED k =
+  # bit k (chain A 0..67, then chain B 0..44; hex digit j = LEDs 4j..4j+3, lowest bit first).
+  # Easiest drawn in the editor (http://<ip>/#editor): click segments on the preview.
+  - platform: template
+    id: txt_draw
+    name: Drawn segments
+    icon: mdi:draw
+    entity_category: config
+    mode: text
+    max_length: 32
+    optimistic: true
+    restore_value: true
+    initial_value: ""
+    on_value: [lambda: 'ledclock::drawing() = ledclock::Drawing::from_hex(x);']
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 9.5}
+  # Text for Show message ({abg} = a digit with segments a, b, g; for the Icons area: icon names).
+  - platform: template
+    id: txt_msg
+    name: Message
+    icon: mdi:message-text-outline
+    mode: text
+    max_length: 64
+    optimistic: true
+    restore_value: true
+    initial_value: "HI"
+    web_server: {sorting_group_id: grp_messages, sorting_weight: 1}
+  # Name for Save / Rename / Delete. Loading a preset puts its name here.
+  - platform: template
+    id: txt_preset_name
+    name: Preset name
+    icon: mdi:rename
+    mode: text
+    max_length: 47           # bytes = ledclock::PRESET_NAME_LEN
+    optimistic: true
+    initial_value: ""
+    web_server: {sorting_group_id: grp_presets, sorting_weight: 1}
   - platform: template
     id: txt_ntp
     name: NTP server
@@ -292,27 +402,24 @@ select:
     options: ["Live", "Test", "Off"]
     initial_option: "Live"                   # not restored: always Live at boot
     web_server: {sorting_group_id: grp_display, sorting_weight: 2}
+  # Selecting a preset loads it. The options are replaced at boot by the saved presets
+  # (ledclock::PresetStore), then "Custom" = settings changed since the last load/save.
+  # Home Assistant reads the option list when it connects: after adding, renaming or
+  # deleting a preset, it sees the new list after a reconnect (e.g. the Restart button).
   - platform: template
-    id: sel_screen
-    name: Screen
+    id: sel_preset
+    name: Preset
     icon: mdi:view-dashboard
     optimistic: true
-    restore_value: true
-    # Order = ledclock::PRESETS, then Custom.
-    options: ["Clock", "Clock + temperature", "Precise", "Seconds", "Minimal", "Countdown", "Custom"]
-    initial_option: "Clock"
+    options: ["Clock", "Custom"]   # placeholder until boot
+    initial_option: "Custom"
     on_value:
       - lambda: |-
-          using namespace ledclock;
           if (!id(g_ready)) return;
-          if ((int) i >= N_PRESETS) return;   // i = selected index. Custom: keep the area settings
-          const auto &p = PRESETS[i];
-          id(g_applying) = true;
-          id(sel_big).make_call().set_index(p.big).perform();
-          id(sel_date).make_call().set_index(p.date).perform();
-          id(sel_small).make_call().set_index(p.small).perform();
-          if (p.weekday) id(sw_weekday).turn_on(); else id(sw_weekday).turn_off();
-          id(g_applying) = false;
+          const char *loaded = ledclock::presets().on_select(i);
+          if (loaded != nullptr && id(n_preset_msg).state > 0)
+            ledclock::overlays().show(ledclock::OA_BIG, ledclock::OS_EVENT, ledclock::PRIORITY_EVENT, loaded,
+                                      (uint32_t) id(n_preset_msg).state);
     web_server: {sorting_group_id: grp_display, sorting_weight: 3}
 
   # ---------------------------------------------------------------- layout (order = ledclock.h enums)
@@ -323,9 +430,10 @@ select:
     entity_category: config
     optimistic: true
     restore_value: true
-    options: ["Time", "Minutes:seconds", "Countdown", "Date (day month)", "Temperature", "Custom text", "Off"]
+    # ISO date: the year here, month + day on the date row (2026 11 30). New options go last
+    # (settings and presets store the position). Value: the number from set_value.
+    options: ["Time", "Minutes:seconds", "Countdown", "Date (day month)", "Temperature", "Custom text", "Off", "ISO date", "Date (month day)", "Year", "Weekday", "Value"]
     initial_option: "Time"
-    on_value: [script.execute: check_screen]
     web_server: {sorting_group_id: grp_layout, sorting_weight: 1}
   - platform: template
     id: sel_date
@@ -334,10 +442,9 @@ select:
     entity_category: config
     optimistic: true
     restore_value: true
-    # Timezone is last so saved choices (stored by position) keep their meaning.
-    options: ["Date (month day)", "Seconds", "Milliseconds", "Temperature", "Custom text", "Off", "Timezone"]
+    # Bottom right. New options go last (saved choices are stored by position).
+    options: ["Date (month day)", "Seconds", "Milliseconds", "Temperature", "Custom text", "Off", "Timezone", "Time (12-hour)", "Weekday", "Day of year", "Week number", "Value"]
     initial_option: "Date (month day)"
-    on_value: [script.execute: check_screen]
     web_server: {sorting_group_id: grp_layout, sorting_weight: 2}
   - platform: template
     id: sel_small
@@ -346,9 +453,9 @@ select:
     entity_category: config
     optimistic: true
     restore_value: true
-    options: ["Temperature", "Seconds", "Custom text", "Off"]
+    # Top right. New options go last.
+    options: ["Temperature", "Seconds", "Custom text", "Off", "Minutes", "Hours", "Day", "Month", "Year", "Weekday", "Value"]
     initial_option: "Seconds"
-    on_value: [script.execute: check_screen]
     web_server: {sorting_group_id: grp_layout, sorting_weight: 3}
   - platform: template
     id: sel_colon
@@ -370,6 +477,217 @@ select:
     options: ["Off", "Daylight saving", "Time synced"]
     initial_option: "Time synced"
     web_server: {sorting_group_id: grp_layout, sorting_weight: 8}
+  # Icons: Auto (PM: 12-hour time after noon; °C/°F: temperature on the top right;
+  # M/D: month/day on the bottom right), On, Off, Blink. Saved in presets.
+  - platform: template
+    id: sel_pm_icon
+    name: PM icon
+    icon: mdi:alpha-p-box-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Auto", "On", "Off", "Blink"]
+    initial_option: "Auto"
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 8.2}
+  - platform: template
+    id: sel_unit_icons
+    name: °C and °F icons
+    icon: mdi:temperature-celsius
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Auto", "On", "Off", "Blink"]
+    initial_option: "Auto"
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 8.4}
+  - platform: template
+    id: sel_md_icons
+    name: M and D icons
+    icon: mdi:calendar-month-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Auto", "On", "Off", "Blink"]
+    initial_option: "Auto"
+    web_server: {sorting_group_id: grp_layout, sorting_weight: 8.6}
+
+  # ---------------------------------------------------------------- behaviour (saved in presets)
+  - platform: template
+    id: sel_anim
+    name: Animation
+    icon: mdi:animation-play
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    # Order = ledclock::Animation. When a digit changes.
+    options: ["Off", "Fade", "Roll"]
+    initial_option: "Off"
+    web_server: {sorting_group_id: grp_behaviour, sorting_weight: 1}
+  # Alternate view: "Same" + the area's own options, in the same order (ALT_SAME = 0).
+  - platform: template
+    id: sel_alt_big
+    name: Alternate big digits
+    icon: mdi:swap-horizontal
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Same", "Time", "Minutes:seconds", "Countdown", "Date (day month)", "Temperature", "Custom text", "Off", "ISO date", "Date (month day)", "Year", "Weekday", "Value"]
+    initial_option: "Same"
+    web_server: {sorting_group_id: grp_behaviour, sorting_weight: 3}
+  - platform: template
+    id: sel_alt_date
+    name: Alternate date row
+    icon: mdi:swap-horizontal
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Same", "Date (month day)", "Seconds", "Milliseconds", "Temperature", "Custom text", "Off", "Timezone", "Time (12-hour)", "Weekday", "Day of year", "Week number", "Value"]
+    initial_option: "Same"
+    web_server: {sorting_group_id: grp_behaviour, sorting_weight: 4}
+  - platform: template
+    id: sel_alt_small
+    name: Alternate small row
+    icon: mdi:swap-horizontal
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Same", "Temperature", "Seconds", "Custom text", "Off", "Minutes", "Hours", "Day", "Month", "Year", "Weekday", "Value"]
+    initial_option: "Same"
+    web_server: {sorting_group_id: grp_behaviour, sorting_weight: 5}
+  - platform: template
+    id: sel_hourly
+    name: On the hour
+    icon: mdi:bell-ring-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    # Order = ledclock::Hourly
+    options: ["Nothing", "Flash", "Rainbow"]
+    initial_option: "Nothing"
+    web_server: {sorting_group_id: grp_behaviour, sorting_weight: 8}
+
+  # ---------------------------------------------------------------- area colours
+  # Colour per area (saved in presets with the colours): the Display colour with the effect,
+  # the Accent colour, or the Display colour without the effect.
+  - platform: template
+    id: sel_big_colour
+    name: Big digits colour
+    icon: mdi:palette-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Display colour + effect", "Accent colour", "Display colour"]
+    initial_option: "Display colour + effect"
+    web_server: {sorting_group_id: grp_effects, sorting_weight: 5}
+  - platform: template
+    id: sel_small_colour
+    name: Top right colour
+    icon: mdi:palette-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Display colour + effect", "Accent colour", "Display colour"]
+    initial_option: "Display colour + effect"
+    web_server: {sorting_group_id: grp_effects, sorting_weight: 6}
+  - platform: template
+    id: sel_date_colour
+    name: Bottom right colour
+    icon: mdi:palette-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Display colour + effect", "Accent colour", "Display colour"]
+    initial_option: "Display colour + effect"
+    web_server: {sorting_group_id: grp_effects, sorting_weight: 7}
+  - platform: template
+    id: sel_draw_colour
+    name: Drawn segments colour
+    icon: mdi:palette-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Display colour + effect", "Accent colour", "Display colour"]
+    initial_option: "Accent colour"
+    web_server: {sorting_group_id: grp_effects, sorting_weight: 8}
+
+  # ---------------------------------------------------------------- countdown, messages
+  # Where a running countdown shows (clock-wide). Big digits: MM:SS; bottom right: M:SS up to
+  # 19:59, then minutes; top right: seconds up to 199, then minutes.
+  - platform: template
+    id: sel_cd_area
+    name: Countdown shows on
+    icon: mdi:timer-cog-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Big digits", "Top right", "Bottom right"]
+    initial_option: "Big digits"
+    web_server: {sorting_group_id: grp_countdown, sorting_weight: 2.5}
+  # Messages from these entities (Show message): area and style. Order = ledclock::OverlayArea.
+  - platform: template
+    id: sel_msg_area
+    name: Message area
+    icon: mdi:texture-box
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Big digits", "Top right", "Bottom right", "Whole face", "Icons"]
+    initial_option: "Big digits"
+    web_server: {sorting_group_id: grp_messages, sorting_weight: 2}
+  - platform: template
+    id: sel_msg_style
+    name: Message style
+    icon: mdi:format-color-highlight
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Normal", "Accent colour", "Blinking", "Accent colour, blinking"]
+    initial_option: "Normal"
+    web_server: {sorting_group_id: grp_messages, sorting_weight: 4}
+
+  # ---------------------------------------------------------------- schedule
+  # Daily: at "Schedule N at", load "Schedule N preset". Options are replaced at boot by
+  # "Off" + the presets (ledclock::PresetStore remembers the preset itself, so renaming it
+  # keeps the entry and deleting it turns the entry off).
+  - platform: template
+    id: sel_sched1
+    name: Schedule 1 preset
+    icon: mdi:calendar-clock
+    entity_category: config
+    optimistic: true
+    options: ["Off"]
+    initial_option: "Off"
+    on_value: [lambda: 'if (id(g_ready)) ledclock::presets().on_schedule_select(0, i);']
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 2}
+  - platform: template
+    id: sel_sched2
+    name: Schedule 2 preset
+    icon: mdi:calendar-clock
+    entity_category: config
+    optimistic: true
+    options: ["Off"]
+    initial_option: "Off"
+    on_value: [lambda: 'if (id(g_ready)) ledclock::presets().on_schedule_select(1, i);']
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 4}
+  - platform: template
+    id: sel_sched3
+    name: Schedule 3 preset
+    icon: mdi:calendar-clock
+    entity_category: config
+    optimistic: true
+    options: ["Off"]
+    initial_option: "Off"
+    on_value: [lambda: 'if (id(g_ready)) ledclock::presets().on_schedule_select(2, i);']
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 6}
+  - platform: template
+    id: sel_sched4
+    name: Schedule 4 preset
+    icon: mdi:calendar-clock
+    entity_category: config
+    optimistic: true
+    options: ["Off"]
+    initial_option: "Off"
+    on_value: [lambda: 'if (id(g_ready)) ledclock::presets().on_schedule_select(3, i);']
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 8}
 
   # ---------------------------------------------------------------- effects
   - platform: template
@@ -378,7 +696,10 @@ select:
     icon: mdi:auto-fix
     optimistic: true
     restore_value: true
-    options: ["Solid", "Rainbow", "Rainbow wave", "Gradient", "Breathe", "Twinkle"]
+    # Order = ledclock::Effect; new ones go last. Effects use each LED's position on the face.
+    options: ["Solid", "Rainbow", "Rainbow wave", "Gradient", "Breathe", "Twinkle",
+              "Rainbow (vertical)", "Rainbow (diagonal)", "Rainbow (radial)", "Rainbow per digit",
+              "Plasma", "Fire", "Scanner", "Gradient (vertical)"]
     initial_option: "Solid"
     web_server: {sorting_group_id: grp_effects, sorting_weight: 1}
   - platform: template
@@ -418,14 +739,12 @@ select:
       - "Australia/Sydney (AET)"
     initial_option: "Europe/Madrid, Paris, Berlin (CET)"
     on_value:
-      - if:
-          condition:
-            lambda: 'return id(g_ready);'
-          then:
-            - script.execute:
-                id: show_msg
-                text: !lambda 'return ledclock::apply_timezone(id(sel_tz).active_index().value_or(0));'
-                seconds: 3
+      - lambda: |-
+          if (!id(g_ready)) return;
+          const std::string name = ledclock::apply_timezone(i);
+          if (id(n_tz_msg).state > 0)
+            ledclock::overlays().show(ledclock::OA_BIG, ledclock::OS_EVENT, ledclock::PRIORITY_EVENT, name,
+                                      (uint32_t) id(n_tz_msg).state);
     web_server: {sorting_group_id: grp_clock, sorting_weight: 1}
   - platform: template
     id: sel_unit
@@ -465,8 +784,6 @@ switch:
     entity_category: config
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
-    on_turn_on: [script.execute: check_screen]
-    on_turn_off: [script.execute: check_screen]
     web_server: {sorting_group_id: grp_layout, sorting_weight: 4}
   - platform: template
     id: sw_alarm1
@@ -506,6 +823,23 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_OFF
     web_server: {sorting_group_id: grp_clock, sorting_weight: 3}
+  # What Save preset stores besides the layout. Loading a preset sets them to what it has.
+  - platform: template
+    id: sw_preset_look
+    name: Preset includes colours
+    icon: mdi:palette
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: grp_presets, sorting_weight: 6}
+  - platform: template
+    id: sw_preset_brightness
+    name: Preset includes brightness
+    icon: mdi:brightness-6
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: grp_presets, sorting_weight: 7}
 
 number:
   - platform: template
@@ -545,6 +879,90 @@ number:
     initial_value: 4
     web_server: {sorting_group_id: grp_effects, sorting_weight: 2}
   - platform: template
+    id: n_anim_ms
+    name: Animation time
+    icon: mdi:timer-play-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: ms
+    mode: box
+    min_value: 100
+    max_value: 1000         # longer: digits that change every second would never settle
+    step: 50
+    initial_value: 450
+    web_server: {sorting_group_id: grp_behaviour, sorting_weight: 2}
+  - platform: template
+    id: n_alt_every
+    name: Alternate every
+    icon: mdi:timer-refresh-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: s
+    mode: box
+    min_value: 2
+    max_value: 255
+    step: 1
+    initial_value: 30
+    web_server: {sorting_group_id: grp_behaviour, sorting_weight: 6}
+  - platform: template
+    id: n_alt_for
+    name: Alternate for
+    icon: mdi:timer-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: s
+    mode: box
+    min_value: 1
+    max_value: 255
+    step: 1
+    initial_value: 5
+    web_server: {sorting_group_id: grp_behaviour, sorting_weight: 7}
+  - platform: template
+    id: n_msg_for
+    name: Message for
+    icon: mdi:timer-outline
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: s
+    mode: box
+    min_value: 0              # 0 = until cleared
+    max_value: 3600
+    step: 1
+    initial_value: 10
+    web_server: {sorting_group_id: grp_messages, sorting_weight: 3}
+  # Clock-wide: messages on events (0 = don't show)
+  - platform: template
+    id: n_tz_msg
+    name: Timezone name for
+    icon: mdi:message-text-clock-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: s
+    mode: box
+    min_value: 0
+    max_value: 30
+    step: 1
+    initial_value: 3
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 1.5}
+  - platform: template
+    id: n_preset_msg
+    name: Preset name for
+    icon: mdi:message-text-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: s
+    mode: box
+    min_value: 0
+    max_value: 30
+    step: 1
+    initial_value: 0
+    web_server: {sorting_group_id: grp_presets, sorting_weight: 7.5}
+  - platform: template
     id: n_index
     name: Find LED index
     entity_category: config
@@ -566,7 +984,6 @@ button:
             c.resume(millis());
           else if (c.state != ledclock::Countdown::RUNNING)
             c.start(millis(), ((uint32_t) id(n_cd_min).state * 60 + (uint32_t) id(n_cd_sec).state) * 1000);
-      - script.execute: countdown_show
     web_server: {sorting_group_id: grp_countdown, sorting_weight: 3}
   - platform: template
     name: Countdown pause
@@ -579,16 +996,58 @@ button:
     icon: mdi:stop
     on_press:
       - lambda: 'ledclock::countdown().reset();'
-      - script.execute: countdown_restore
     web_server: {sorting_group_id: grp_countdown, sorting_weight: 5}
+  - platform: template
+    name: Show message
+    icon: mdi:message-arrow-right-outline
+    on_press:
+      - lambda: |-
+          using namespace ledclock;
+          const int style = id(sel_msg_style).active_index().value_or(0);   // bit 0: accent, bit 1: blink
+          overlays().show(id(sel_msg_area).active_index().value_or(OA_BIG), OS_MESSAGE, PRIORITY_MESSAGE,
+                          id(txt_msg).state, (uint32_t) id(n_msg_for).state, style & 1 ? OC_ACCENT : OC_AREA,
+                          Color::BLACK, (style & 2) != 0);
+    web_server: {sorting_group_id: grp_messages, sorting_weight: 5}
+  - platform: template
+    name: Clear messages
+    icon: mdi:message-off-outline
+    on_press: [lambda: 'ledclock::overlays().clear(-1);']
+    web_server: {sorting_group_id: grp_messages, sorting_weight: 6}
+  # Presets: act on the name in "Preset name"
+  - platform: template
+    name: Save preset
+    icon: mdi:content-save
+    on_press:
+      - lambda: 'ledclock::presets().save(id(txt_preset_name).state);'
+    web_server: {sorting_group_id: grp_presets, sorting_weight: 2}
+  - platform: template
+    name: Rename preset
+    icon: mdi:rename-outline
+    entity_category: config
+    on_press:
+      - lambda: 'ledclock::presets().rename(id(txt_preset_name).state);'
+    web_server: {sorting_group_id: grp_presets, sorting_weight: 3}
+  - platform: template
+    name: Delete preset
+    icon: mdi:delete
+    entity_category: config
+    on_press:
+      - lambda: 'ledclock::presets().erase(id(txt_preset_name).state);'
+    web_server: {sorting_group_id: grp_presets, sorting_weight: 4}
+  - platform: template
+    name: Restore built-in presets
+    icon: mdi:restore
+    entity_category: config
+    on_press:
+      - lambda: 'ledclock::presets().restore_defaults();'
+    web_server: {sorting_group_id: grp_presets, sorting_weight: 5}
   - platform: template
     name: Show IP address
     icon: mdi:ip-network
     on_press:
-      - script.execute:
-          id: show_msg
-          text: !lambda 'return "IP " + id(ip_addr).state;'
-          seconds: 0
+      - lambda: |-
+          using namespace ledclock;
+          overlays().show(OA_BIG, OS_MESSAGE, PRIORITY_MESSAGE, "IP " + id(ip_addr).state, 1);
     web_server: {sorting_group_id: grp_display, sorting_weight: 5}
   - platform: template
     name: Find LED next
@@ -641,6 +1100,13 @@ text_sensor:
     update_interval: never
     web_server: {sorting_group_id: grp_countdown, sorting_weight: 6}
   - platform: template
+    id: ts_preset_status
+    name: Preset status
+    icon: mdi:information-outline
+    entity_category: diagnostic
+    update_interval: never
+    web_server: {sorting_group_id: grp_presets, sorting_weight: 8}
+  - platform: template
     id: ts_lit
     name: Find LED lit
     entity_category: diagnostic
@@ -670,6 +1136,14 @@ sensor:
     web_server: {sorting_group_id: grp_diag, sorting_weight: 5}
 
 interval:
+  # A setting changed away from the loaded preset: the Preset select shows "Custom".
+  # The schedule loads its presets.
+  - interval: 1s
+    then:
+      - lambda: |-
+          if (!id(g_ready)) return;
+          ledclock::presets().check();
+          ledclock::presets().tick_schedule();
   - interval: 20ms
     then:
       - lambda: |-
@@ -678,18 +1152,22 @@ interval:
           enum { TEST_ALIVE, TEST_COLOURS, TEST_FIND };
           static Frame fa(NA), fb(NB), sent_a(NA), sent_b(NB);
           static Canvas cv;
+          static Animator anim;
+          static HourChime chime;
           static uint32_t last_a = 0, last_b = 0, full_a = 0, full_b = 0;
           const uint32_t now = millis();
           const int mode = (int) id(sel_mode).active_index().value_or(MODE_LIVE);
 
-          // Countdown: runs in every mode; event at 0, back to the old screen a minute later.
+          // Countdown: runs in every mode; event at 0. While not idle it shows on its area;
+          // a minute after 0 it goes idle, unless the big digits show the countdown anyway.
+          // Messages and pop-ups expire in every mode too.
+          overlays().tick(now);
           auto &cd = countdown();
           if (cd.tick(now))
             id(countdown_done).execute();
-          if (cd.state == Countdown::DONE && now - cd.done_ms >= COUNTDOWN_BLINK_MS && id(g_prev_screen) >= 0) {
+          if (cd.state == Countdown::DONE && now - cd.done_ms >= COUNTDOWN_BLINK_MS &&
+              id(sel_big).active_index().value_or(BIG_TIME) != BIG_COUNTDOWN)
             cd.reset();
-            id(countdown_restore).execute();
-          }
           if (id(ts_countdown).state != cd.name())
             id(ts_countdown).publish_state(cd.name());
 
@@ -701,10 +1179,10 @@ interval:
           const uint8_t level = (uint8_t) (255 * dv.get_state() * dv.get_brightness());
           enum { REFRESH_SMOOTH, REFRESH_CALM, REFRESH_CALM_DIGITS };
           int refresh = REFRESH_SMOOTH;   // test patterns and Off: always smooth
+          anim.begin();
+          bool chiming = false;
 
           if (mode == MODE_LIVE) {
-            if (!id(g_msg).empty() && (int32_t) (now - id(g_msg_until)) >= 0)
-              id(g_msg).clear();
             Settings s;
             s.big = id(sel_big).active_index().value_or(BIG_TIME);
             s.date = id(sel_date).active_index().value_or(DATE_DATE);
@@ -720,13 +1198,32 @@ interval:
             s.text = id(txt_custom).state;
             s.timezone = id(sel_tz).active_index().value_or(0);
             s.countdown_ms = ((uint32_t) id(n_cd_min).state * 60 + (uint32_t) id(n_cd_sec).state) * 1000;
+            s.alt_big = id(sel_alt_big).active_index().value_or(ALT_SAME);
+            s.alt_date = id(sel_alt_date).active_index().value_or(ALT_SAME);
+            s.alt_small = id(sel_alt_small).active_index().value_or(ALT_SAME);
+            s.alt_every = (int) id(n_alt_every).state;
+            s.alt_for = (int) id(n_alt_for).state;
+            s.pm_icon = id(sel_pm_icon).active_index().value_or(IM_AUTO);
+            s.unit_icons = id(sel_unit_icons).active_index().value_or(IM_AUTO);
+            s.md_icons = id(sel_md_icons).active_index().value_or(IM_AUTO);
             Status st;
             st.temp_valid = id(g_temp_at) != 0 && now - id(g_temp_at) <= 30 * 60 * 1000 && !std::isnan(id(g_temp));
             st.temp_c = id(g_temp);
-            st.message = id(g_msg);
-            st.message_age = now - id(g_msg_start);
+            st.value_valid = !std::isnan(id(g_value));
+            st.value = id(g_value);
             st.text_age = now - id(g_text_since);
+            // The layers, bottom to top: the screen, drawn segments, the countdown, overlays
             render_live(cv, s, st, id(sntp_time).now().is_valid());
+            put_drawing(cv, drawing());
+            if (cd.state != Countdown::IDLE && s.big != BIG_COUNTDOWN) {   // else the preset shows it already
+              const int field = countdown_field(id(sel_cd_area).active_index().value_or(CDA_BIG));
+              clear_area(cv, field);
+              put_countdown(cv, field, cd, s.countdown_ms, now);
+            }
+            overlays().render(cv, now);
+            const int animation = id(sel_anim).active_index().value_or(ANIM_OFF);
+            const uint32_t anim_ms = std::min(1000, std::max(100, (int) id(n_anim_ms).state));
+            anim.roll(cv, animation, anim_ms, now);
 
             Look L;
             L.effect = id(sel_effect).active_index().value_or(E_SOLID);
@@ -737,7 +1234,20 @@ interval:
             L.accent = Color((uint8_t) (av.get_red() * level), (uint8_t) (av.get_green() * level),
                              (uint8_t) (av.get_blue() * level));
             L.accent_icons = id(sw_accent_icons).state;
+            L.area_colour[F_BIG] = id(sel_big_colour).active_index().value_or(AC_EFFECT);
+            L.area_colour[F_DATE] = id(sel_date_colour).active_index().value_or(AC_EFFECT);
+            L.area_colour[F_SMALL] = id(sel_small_colour).active_index().value_or(AC_EFFECT);
+            L.draw_colour = id(sel_draw_colour).active_index().value_or(AC_ACCENT);
+            // On the hour: flash in the accent colour (2 s), or a fast rainbow sweep (4 s)
+            const int hourly = id(sel_hourly).active_index().value_or(HOURLY_OFF);
+            chiming = chime.active(now, hourly == HOURLY_RAINBOW ? 4000 : 2000) && hourly != HOURLY_OFF;
+            if (chiming) {
+              L.effect = hourly == HOURLY_FLASH ? E_FLASH : E_WAVE;
+              L.speed = 10;
+              L.effect_everywhere = true;
+            }
             colourise(cv, L, fa, fb);
+            anim.fade(cv, fa, fb, animation, anim_ms, now);
             refresh = id(sel_refresh).active_index().value_or(REFRESH_CALM);
           } else if (mode == MODE_TEST) {
             switch (id(sel_test).active_index().value_or(TEST_ALIVE)) {
@@ -771,9 +1281,14 @@ interval:
             fb.clear();
           }
 
+          // The editor's live preview: built only while a browser asks for it (GET /face)
+          if (face_preview().due(now))
+            face_preview().set(face_string(mode == MODE_LIVE ? &cv : nullptr, fa, fb), now);
+
           // Each chain decides on its own (separate wires, separate RMT channels).
           // calm = false: every frame (a glitch heals 20 ms later). calm = true: only when this
-          // chain changed and min_gap has passed, plus a full refresh every 10 s.
+          // chain changed and min_gap has passed, plus a full refresh every 10 s. While an
+          // animation or the hourly show runs on a chain, Calm sends it every frame too.
           auto due = [now](const Frame &f, const Frame &sent, uint32_t &last, uint32_t &full, bool calm,
                            uint32_t min_gap) {
             if (calm && now - full < 10000 && (f.same_as(sent) || now - last < min_gap))
@@ -784,11 +1299,11 @@ interval:
             return true;
           };
           const bool calm = refresh != REFRESH_SMOOTH;
-          if (due(fa, sent_a, last_a, full_a, calm, 250)) {   // big digits: R6 + R1
+          if (due(fa, sent_a, last_a, full_a, calm, anim.busy(0) || chiming ? 0 : 250)) {   // big digits: R6 + R1
             sent_a = fa;
             show(fa, 0, static_cast<Strip *>(id(strip_a).get_output()));
           }
-          if (due(fb, sent_b, last_b, full_b, calm, refresh == REFRESH_CALM ? 250 : 0)) {   // rows: R2 + R11
+          if (due(fb, sent_b, last_b, full_b, calm, refresh == REFRESH_CALM && !anim.busy(1) && !chiming ? 250 : 0)) {   // rows: R2 + R11
             sent_b = fb;
             show_skipping(fb, TEMP_HUNDREDS_TOP, ${temp_hundreds_removed}, static_cast<Strip *>(id(strip_b).get_output()));
           }

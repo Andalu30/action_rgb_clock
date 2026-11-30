@@ -56,3 +56,8 @@ All of these were chasing the missing ground without knowing it.
 - Docs cleaned up.
 - Firmware rework: Live/Test/Off modes, screen presets + custom layout, 7-segment text, effects, timezones, Home Assistant actions, countdown. **Calm refresh** (send a chain only when it changes) visibly cut the flicker, so it became the default, per chain. Found that the clock had been showing **UTC**: ESPHome 2026 no longer sets libc's `TZ` on the ESP32, so our `localtime_r()` ignored the timezone. Now uses ESPHome's own `epoch_to_local_tm()`.
 - Per-chain refresh (*Calm digits, fast rows* for milliseconds), `ntp` on the date row while syncing, NTP server settable from Home Assistant, timezone on the date row. Added to an ESPHome dashboard on another subnet (`use_address` + fixed DHCP lease).
+
+**2026-11-30**
+
+- Presets like WLED (save, load, 7 built-ins, daily schedule) and a layered display: screen, drawn segments, countdown, overlays (messages on any area from Home Assistant), icon modes, colour per area, effects that use each LED's position. Editor page served by the clock ([07](07-display-architecture.md)).
+- The editor's live preview first published a hidden *Face* entity four times a second while an editor was open, which also went to Home Assistant. More LED interference was seen while testing, so it became `GET /face`: built and sent only while an editor on screen asks, to that browser only.

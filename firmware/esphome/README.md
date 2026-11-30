@@ -5,7 +5,8 @@ ESPHome firmware for the clock on an **ESP32-C3** (tested on a C3 "Super Mini": 
 | File | What |
 |---|---|
 | [`ledclock.yaml`](ledclock.yaml) | Entities, Home Assistant actions, the 20 ms display loop |
-| [`ledclock.h`](ledclock.h) | Display engine: LED map, 7-segment font, screen renderer, effects, timezones, test patterns |
+| [`ledclock.h`](ledclock.h) | Display engine: LED map, 7-segment font, screen renderer, animations, effects, presets + schedule, timezones, test patterns |
+| [`editor.js`](editor.js) | The [editor page](#editor-page), served by the clock (`web_server: js_include`) |
 | `secrets.yaml.example` | Copy to `secrets.yaml` (git-ignored) |
 
 ## Build and flash
@@ -31,27 +32,113 @@ On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` (ou
 
 **Mode** (always **Live** after a reboot):
 
-- **Live:** the clock. What it shows is set by **Screen**:
+- **Live:** the clock, built in layers (details: [docs/07](../../docs/07-display-architecture.md)):
+  1. **the screen:** what each area shows, the icons, the behaviour (animations, alternate view, on the hour) and the colours per area;
+  2. **drawn segments:** any LEDs lit on top, down to a single segment or icon;
+  3. **the countdown**, on its area while it runs;
+  4. **messages and pop-ups** ([overlays](#messages-overlays)), each on one area for a while.
 
-  | Screen | Big digits | Date row | Small row | Weekday |
-  |---|---|---|---|---|
-  | Clock | time | month/day | seconds | ✅ |
-  | Clock + temperature | time | month/day | temperature | ✅ |
-  | Precise | time | milliseconds | seconds | ✅ |
-  | Seconds | minutes:seconds | month/day | temperature | ✅ |
-  | Minimal | time | — | — | — |
-  | Countdown | countdown | month/day | seconds | ✅ |
-  | **Custom** | any of: time, minutes:seconds, countdown, day+month, temperature, custom text, off | any of: month/day, seconds, milliseconds, temperature, custom text, timezone, off | any of: temperature, seconds, custom text, off | on/off |
+  The first two are what **presets** save and load, like WLED's (see [Presets](#presets)); a [schedule](#schedule) can load them at set times. All of it can be edited on the [editor page](#editor-page), which shows what the LEDs show, live.
 
-  Choosing a preset fills in the Layout settings; changing any of them switches Screen to Custom. Until the time is synced, the big digits show `--:--`, the date row shows `ntp` whatever it's set to (so it shows on every screen, Minimal included), and seconds on the small row show `--`.
-- **Countdown** (any screen can show it on the big digits; the Countdown screen does): set **Countdown minutes/seconds**, then **Start** (also resumes), **Pause**, **Reset**.
-  - Under an hour it shows MM:SS, from an hour H:MM with the colon blinking. Paused: blinks slowly. At 0: `00:00` blinks for a minute, and Home Assistant gets the event `esphome.ledclock_countdown_done`.
-  - Starting switches to the Countdown screen; **Reset**, or a minute after reaching 0, switches back to the screen you had (Custom layouts included).
+  | Area | Where | Can show |
+  |---|---|---|
+  | Big digits | left and centre, HH:MM | time, minutes:seconds, countdown, day+month, temperature, custom text, off, **ISO date**, month+day, year, weekday, value |
+  | Small row | top right ("1" + 2 digits, °C/°F) | temperature, seconds, custom text, off, minutes, hours, day, month, year (2 digits), weekday (2 letters), value |
+  | Date row | bottom right ("1" + 3 digits, M and D) | month/day, seconds, milliseconds, temperature, custom text, timezone, off, 12-hour time (`1259`: the half digit is exactly an hour's tens), weekday (3 letters), day of year, ISO week number, value |
+
+  **Value** is a number Home Assistant sends (`set_value`: humidity, CO₂, a count…), as large as the area fits (big digits −999..9999, bottom right up to 1999, top right up to 199; beyond: `Hi`/`Lo`; none yet: dashes).
+
+  **ISO date** uses both: the year on the big digits and month + day on the date row, whatever the date row is set to, so the face reads `2026 11 30` (the date row's half digit "1" is exactly a month's tens; day zero-padded: `3 05`). Handy as an alternate view: the time, with the ISO date for a few seconds every half minute.
+
+  Also: the weekday column at the left edge (Mon at the top), PM inside the hour tens, the colon, AL1/AL2 right of the minutes, DST under °C/°F.
+
+  **Icons:** PM, °C/°F and M/D each have a mode: *Auto* (PM with 12-hour time after noon; °C/°F with the temperature on the top right; M and D with the month/day on the bottom right), *On*, *Off*, *Blink*. Weekday LEDs on/off, Colon blink/on/off, DST icon off/daylight saving/time synced, Alarm 1/2 on/off as before.
+
+  **Segment level:** in any text (custom text, messages, Home Assistant), `{abg}` is one digit with segments a, b and g lit: a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle (`{}` = a blank digit). **Drawn segments** light any LED (segment or icon) on top of the screen, saved in the preset; draw them on the editor's preview (✎), or set the **Drawn segments** text (29 hex digits, see docs/07).
+
+  Until the time is synced, the big digits show `--:--`, the date row shows `ntp` whatever it's set to (so it shows on every preset, Minimal included), and seconds on the small row show `--`.
+- **Countdown:** set **Countdown minutes/seconds**, then **Start** (also resumes), **Pause**, **Reset**.
+  - While it runs, is paused, or for a minute after 0, it **takes over its area** (**Countdown shows on**: big digits, top right or bottom right) whatever the preset shows; the rest of the screen stays. **Reset** (or that minute passing) gives the area back. A preset whose big digits show the countdown (the built-in *Countdown*) keeps showing `00:00` after the minute.
+  - Big digits: MM:SS under an hour, H:MM from an hour (colon blinking). Bottom right: M:SS up to 19:59, then minutes. Top right: seconds up to 199, then minutes. Paused: blinks slowly. At 0: zeros blink for a minute, and Home Assistant gets the event `esphome.ledclock_countdown_done`.
 - **Test:** separate test patterns, for hardware checks:
   - **Alive check:** every row counts the same uptime seconds (date row adds tenths, a weekday LED steps along). A row that stops or disagrees is hung.
   - **Colour cycle:** every LED, white → red → green → blue each second: load test and colour order.
   - **Find LED:** one LED by chain + index; "Find LED lit" names it, e.g. `A #40 = R1 #4`.
 - **Off.**
+
+## Editor page
+
+**`http://<ip>/#editor`**, or the **✎ Editor** button at the bottom right of the normal web UI. Served by the clock itself: `editor.js` is added to ESPHome's own web UI page with `web_server: js_include`. The only addition to the clock's web server is `GET /face`, for the live preview. The normal UI still loads ESPHome's interface from the internet as before; the editor itself only needs the clock.
+
+- A **live preview**: what every LED shows right now (colours, effects, animations, messages). The editor asks the clock for it twice a second (`GET /face`), and only while it is on screen: not on the stock page, not in a background tab, not with **● Live** off (remembered per browser; the last picture stays, dimmed). The clock builds it only while asked and sends it only to that browser, never to Home Assistant, so with no editor open there is no extra Wi-Fi traffic. Click an area to jump to its setting; with **✎ Draw segments**, click segments and icons to light them on top (drawn segments, saved in the preset).
+- **Presets** as buttons (click = load), with Save, Save as…, Rename…, Delete, the two *save with it* switches and Restore built-in presets. It checks names before sending them (too long, reserved), asks before saving over a different preset, and only presses Save once the clock has taken the name.
+- Every setting a preset holds (Layout, Behaviour, Colours and colour per area), **Messages** (send one to any area), the [schedule](#schedule), and the clock-wide settings.
+
+Settings go through the entities' REST API and event stream, the same as the stock UI and Home Assistant, so all three always agree and anything changed in one shows in the others. Changes apply to the clock at once; a preset only changes when you save it. Works on a phone too.
+
+## Presets
+
+Like WLED: the entities hold the live settings, and a preset is a saved copy of them. Up to 16, kept in flash (one entry per preset, so saving one rewrites only that one). Names up to 47 bytes (an accented letter takes 2): a longer name is refused by the Preset name entity, which then keeps the old name, so check it before pressing Save.
+
+- **Load:** pick it in the **Preset** select. Its settings are applied to the entities, and its name goes into **Preset name**.
+- **Change anything** a preset covers and the select shows **Custom** (the clock remembers which preset you started from).
+- **Save preset:** saves the live settings under the name in **Preset name**: over the preset with that name, or as a new one if no preset has it. So: tweak + Save = update the loaded preset; type a new name + Save = save a copy.
+- **Rename preset:** the loaded preset gets the name in Preset name. **Delete preset:** deletes the preset named there.
+- **Restore built-in presets:** puts the built-ins back (over presets with the same name); your own presets are kept.
+- **Preset status** says what the last action did (e.g. `Saved new preset Kitchen`, or why it didn't).
+
+What a preset saves:
+
+| Part | Saved |
+|---|---|
+| Layout: big digits, date row, small row, weekday LEDs, colon, DST icon, PM / °C°F / M D icon modes, drawn segments | always |
+| Behaviour: animation and its time, alternate view (areas, every, for), on the hour | always |
+| Effect, effect speed, Display colour, Accent colour, accent on icons, colour per area (big digits, top right, bottom right, drawn segments) | if **Preset includes colours** is on when saving |
+| Display brightness | if **Preset includes brightness** is on when saving |
+| Custom text | when one of its areas shows the custom text |
+
+Not in presets (clock-wide settings): Display on/off, timezone, 12-hour clock, leading zero, °C/°F, Refresh, the alarm icons (status, for automations), where the countdown shows, messages, the event pop-ups, the schedule, NTP. Loading a preset sets the two *includes* switches to what it has, so Save keeps them.
+
+**Preset name for** (seconds, 0 = off): show a preset's name on the big digits for that long when it is loaded (by hand, by Home Assistant or by the schedule).
+
+Built-in presets (the old fixed screens, plus Night; no animation, alternate view or hourly show; only Night sets colours):
+
+| Preset | Big digits | Date row | Small row | Weekday | Colon | DST icon |
+|---|---|---|---|---|---|---|
+| Clock | time | month/day | seconds | ✅ | blink | time synced |
+| Clock + temperature | time | month/day | temperature | ✅ | blink | time synced |
+| Precise | time | milliseconds | seconds | ✅ | blink | time synced |
+| Seconds | minutes:seconds | month/day | temperature | ✅ | blink | time synced |
+| Minimal | time | — | — | — | blink | time synced |
+| Countdown | countdown | month/day | seconds | ✅ | blink | time synced |
+| Night | time | — | — | — | on | off |
+
+Night also sets solid red at ~8 % brightness.
+
+**Option lists:** Home Assistant reads the Preset (and schedule) select's options when it connects. After adding, renaming or deleting a preset it sees the new list after the next reconnect (press **Restart**, or reload the ESPHome integration); until then it may show the new name as an unknown option. The stock web UI also keeps its list until the page is reloaded. The editor page updates at once.
+
+If you delete every preset, they stay deleted (Restore built-in presets brings them back).
+
+## Behaviour
+
+Saved in presets, like the layout.
+
+- **Animation** when a digit changes: *Off*, *Fade* (the segments fade out and in), *Roll* (the old digit moves up out of sight and the new one comes up from below, in three steps: it's a 7-segment display, so half-digit steps). **Animation time**: 100–1000 ms (digits that change every second need time to settle; keep it under ~500 ms if a seconds field animates). Scrolling text, milliseconds and the blinking of a paused or finished countdown never animate; icons and the colon switch at once.
+- **Alternate view:** for the last **For** seconds of every **Every** seconds, each area with an alternate (*Alternate big digits / date row / small row*, *Same* = none) shows that instead. E.g. Every 30, For 5, Alternate big digits = Temperature: the temperature on the big digits at :25–:29 and :55–:59. Timed by the clock, so it's the same every minute. With an animation, the switch animates too. An active countdown still takes the big digits.
+- **On the hour:** when a new hour starts (not on a timezone change or when the time is corrected), *Flash* (the digits blink in the Accent colour for 2 s) or *Rainbow* (a fast rainbow sweep for 4 s). Night has it off.
+
+With **Refresh: Calm**, a chain is sent every frame while it animates (or during the hourly show), then calm again. So Fade on the seconds row means about half a second of full-rate sending every second.
+
+## Messages (overlays)
+
+Text on top of the screen for a while, not saved: on the big digits, the top right, the bottom right, the whole face (everything else off), or the icons (names: `AL1 AL2 PM C F DST M D COLON MON … SUN`). Each covers only its area; the rest of the face keeps running. In the area's colour, the Accent colour or any colour, optionally blinking; for some seconds or until cleared. A text longer than its area scrolls (at least one full pass). Pop-ups (timezone and preset names) sit above messages; when they end the message is back.
+
+- **Home Assistant:** `show_message`, `show_text`, `clear_messages` ([actions](#home-assistant-actions)).
+- **Entities** (also the editor's Messages card): **Message** (text), **Message area**, **Message for** (seconds, 0 = until cleared), **Message style** (normal / accent / blinking / both), **Show message**, **Clear messages**.
+
+## Schedule
+
+Four entries, daily: at **Schedule N at**, load **Schedule N preset** (*Off* = nothing). For example *23:00 → Night* and *07:00 → Clock*. It loads the preset exactly as if picked by hand (so **Preset name for** applies). An entry follows its preset when renamed and turns off when the preset is deleted. It only runs while the time is synced, and doesn't catch up on missed times (after a reboot the clock keeps the preset it had anyway).
 
 ## Entities (web UI `http://<ip>/` and Home Assistant)
 
@@ -59,13 +146,19 @@ Settings are saved and survive reboots, except Mode and the test controls.
 
 | Group | Entities |
 |---|---|
-| Display | **Display** light (colour, brightness, on/off for every mode) · **Mode** · **Screen** · **Refresh** · **Custom text** (scrolls if longer than its field) · **Show IP address** button |
-| Countdown | Countdown minutes · Countdown seconds · Start · Pause · Reset · Countdown state (idle / running / paused / done) |
-| Layout (Screen: Custom) | Big digits · Date row · Small row · Weekday LEDs · Colon (blink/on/off) · DST icon (off / daylight saving / time synced) · Alarm 1 icon · Alarm 2 icon |
-| Colours and effects | **Effect**: Solid, Rainbow, Rainbow wave, Gradient (Display → Accent, left to right), Breathe, Twinkle (Accent sparkles) · Effect speed · **Accent colour** light · Accent colour on icons |
-| Clock | Timezone (11 presets; its 3-letter name shows for 3 s on change, and the date row can show it; set the DST icon to *Daylight saving* to see summer time) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Sync time now · Last time sync |
+| Display | **Display** light (colour, brightness, on/off for every mode) · **Mode** · **Preset** · **Refresh** · **Custom text** (scrolls if longer than its field) · **Show IP address** button |
+| Presets | Preset name · Save preset · Rename preset · Delete preset · Restore built-in presets · Preset includes colours · Preset includes brightness · Preset name for · Preset status |
+| Countdown | Countdown minutes · Countdown seconds · Start · Pause · Reset · Countdown shows on · Countdown state (idle / running / paused / done) |
+| Messages | Message · Message area · Message for · Message style · Show message · Clear messages |
+| Layout | Big digits · Date row · Small row · Weekday LEDs · Colon (blink/on/off) · DST icon (off / daylight saving / time synced) · PM icon · °C and °F icons · M and D icons (auto / on / off / blink) · Drawn segments · Alarm 1 icon · Alarm 2 icon |
+| Behaviour | Animation (off / fade / roll) · Animation time · Alternate big digits / date row / small row · Alternate every · Alternate for · On the hour (nothing / flash / rainbow) |
+| Colours and effects | **Effect** (below) · Effect speed · **Accent colour** light · Accent colour on icons · Big digits / Top right / Bottom right / Drawn segments colour (Display + effect, Accent, Display without effect) |
+| Schedule | Schedule 1–4 at · Schedule 1–4 preset |
+| Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Sync time now · Last time sync |
 | Test | Test pattern · Find LED chain / index / next / prev / lit |
 | Diagnostics | Uptime · Wi-Fi signal · Reset reason · IP address · Shown temperature · Restart |
+
+**Effects** use each LED's position on the face (measured from the board): Solid · Rainbow (all one colour, cycling) · Rainbow wave (left to right) · Gradient (Display → Accent, left to right) · Breathe · Twinkle (Accent sparkles) · Rainbow (vertical) · Rainbow (diagonal) · Rainbow (radial, from the centre) · Rainbow per digit · Plasma · Fire (hotter at the bottom, flickering) · Scanner (a bright band sweeping across) · Gradient (vertical, Display → Accent top to bottom). Areas set to *Accent colour* or *Display colour* don't take the effect.
 
 **Refresh**, decided per chain (the big digits are one chain, the date + small rows the other, on separate wires):
 - *Calm* (default): a chain is sent only when its picture changes (at most 4/s), plus a full refresh every 10 s. Least activity on the data lines, visibly less flicker, especially on sparse screens like Minimal. Animated effects step at 4/s.
@@ -76,7 +169,10 @@ Settings are saved and survive reboots, except Mode and the test controls.
 
 | Action | What |
 |---|---|
-| `esphome.ledclock_show_message` (`message`, `seconds`) | Text on the big digits for `seconds` (at least one full scroll), then back to the screen |
+| `esphome.ledclock_show_message` (`message`, `seconds`) | Text on the big digits for `seconds` (at least one full scroll; 0 = just that); the rest of the face stays |
+| `esphome.ledclock_show_text` (`message`, `area`, `seconds`, `color`, `blink`) | Text on any area for `seconds` (0 = until cleared): `area` = `big`, `top`, `bottom`, `face`, `icons`; `color` = `""` (the area's), `accent`, `#rrggbb` or red / green / blue / white / yellow / orange / purple / cyan / pink; `blink` true/false. `{abg}` = raw segments |
+| `esphome.ledclock_clear_messages` (`area`) | Remove messages from an area (`""` or `all`: every area) |
+| `esphome.ledclock_set_value` (`value`) | The number areas set to *Value* show. Kept until replaced |
 | `esphome.ledclock_set_temperature` (`celsius`) | Temperature for the temperature fields. Shown as `--` if none arrived in 30 min |
 | `esphome.ledclock_start_countdown` (`seconds`) | Start a countdown and show it; event `esphome.ledclock_countdown_done` at 0 |
 
@@ -94,22 +190,75 @@ automation:
           celsius: "{{ states('sensor.outdoor_temperature') | float(0) }}"
 ```
 
-The alarm icons, Screen, Effect and Display light are ordinary entities, so automations can drive them too (e.g. Alarm 1 icon on while an alarm is armed, a dimmer Display at night).
+Example: the washing machine finished, blinking on the top right until someone clears it:
 
-## ESPHome dashboard
+```yaml
+      - action: esphome.ledclock_show_text
+        data:
+          message: "{adg}{adg}"      # two digits with segments a, d and g: ≡≡
+          area: top
+          seconds: 0
+          color: "#00a0ff"
+          blink: true
+```
 
-To manage it from an ESPHome dashboard (Device Builder), put **both** `ledclock.yaml` and `ledclock.h` in the dashboard's config folder and make sure its `secrets.yaml` has the keys the YAML uses. If the dashboard runs on another subnet than the clock, mDNS won't find it: add `use_address: <clock IP>` under `wifi:` in the dashboard copy and give the clock a fixed DHCP lease.
+The alarm icons, Preset, Effect and Display light are ordinary entities, so automations can drive them too (e.g. Alarm 1 icon on while an alarm is armed, a dimmer Display at night).
+
+## ESPHome Device Builder (dashboard)
+
+The firmware is **three files** (`ledclock.yaml`, `ledclock.h`, `editor.js`), so the Device Builder (the ESPHome dashboard) needs all three. Adding them doesn't build or flash anything: the device just appears in the list.
+
+### What changes on the server
+
+All in the dashboard's config folder (`/config` in the Docker image):
+
+| File | Change |
+|---|---|
+| `ledclock.yaml` | **new**: the repo file, plus the local edits below |
+| `ledclock.h` | **new**: the repo file, unchanged (the YAML includes it by relative path; it doesn't show as a device) |
+| `editor.js` | **new**: the repo file, unchanged (`web_server: js_include` reads it at build time) |
+| `secrets.yaml` | only if a key the YAML uses is **missing**: appended at the end, under a `# ledclock` comment. Existing keys are never changed or removed |
+
+Nothing else is touched. The device shows as *pending changes* (the dashboard has never built it) while the clock keeps running the firmware it has. Pressing **Install** builds with the dashboard's ESPHome version and flashes over OTA.
+
+### How
+
+**By hand:** copy the three files into the dashboard's config folder (the container's mounted config volume, or Home Assistant's Samba / File editor add-on for the add-on version), make the edits, add any missing secrets, then open the device in the dashboard and **Validate**.
+
+**Scripted** (how we did it): the Device Builder's web UI talks to the server over a **websocket at `ws://<dashboard>:6052/ws`**. It's an internal, undocumented API (found by reading the dashboard's frontend; tested with ESPHome 2026.11.1, Device Builder 1.28.1), so it may change.
+
+- The server sends a hello message first. Each request is JSON: `{"command": "...", "message_id": "1", "args": {...}}`.
+- A reply has the same `message_id` and either a `result` or an `error_code` (e.g. `not_found`). Long-running commands stream `event` messages (`output` lines) and end with an `event` of `result`.
+- Our dashboard needed no login; one with a password needs the session cookie on the websocket.
+
+| Command | Args | What |
+|---|---|---|
+| `devices/get_config` | `configuration` | read a file from the config folder (`not_found` if missing) |
+| `config/get_secrets` | — | the secret **key names** (no values) |
+| `devices/update_config` | `configuration`, `content` | create or overwrite a file |
+| `devices/validate` | `configuration` | run `esphome config` on it; streams the output |
+
+The steps:
+
+1. `devices/get_config ledclock.yaml` must say `not_found` (first upload), so nothing gets overwritten by accident.
+2. `config/get_secrets`: which keys exist. For a missing one, read `secrets.yaml`, keep a backup, append the key, write it back, and check the original content is still intact at the top.
+3. `devices/update_config` for `ledclock.h` and `editor.js`, then `ledclock.yaml` (with the local edits); read each back and compare.
+4. `devices/validate ledclock.yaml`: expect `Configuration is valid!`.
+
+**Updating** (a newer repo version): the same, except step 1 reads the three files already there and keeps a copy. The dashboard's `ledclock.yaml` must be the previous repo version plus the local edits, so nothing changed on the dashboard is lost; then upload, read back, validate. Files the new version no longer uses stay until deleted by hand.
 
 ## How it works
 
 - **LED chains:** joined in pairs by one jumper each, so ESPHome's own `esp32_rmt_led_strip` drives all 4 on the C3's 2 RMT channels, with no LED driver code of ours: chain A = R6 → Mon DOUT jumper → R1 (68 LEDs, GPIO10); chain B = R2 → 8B DOUT jumper → R11 (45 LEDs, GPIO5). Wiring: [docs/06](../../docs/06-led-conversion.md).
-- **Display loop** (20 ms `interval`): `render_live()` marks every lit LED on a *canvas* as a digit or an icon → `colourise()` gives each its colour from the effect and the LED's horizontal position → `show()` copies the two frames to the strips. Test patterns draw straight into the frames.
+- **Display loop** (20 ms `interval`): the layers draw into a *canvas* that records, per LED, what lit it (a *paint*: an area, an icon, the drawing, an overlay) → `Animator::roll()` redraws changing digits half-moved → `colourise()` turns each paint into a colour (area colour mode, effect at the LED's x, y) → `Animator::fade()` ramps digit LEDs in and out → `show()` copies the two frames to the strips; `face_string()` answers the editor's `GET /face`, only while an editor asks. Test patterns draw straight into the frames. Architecture and compatibility rules: [docs/07](../../docs/07-display-architecture.md).
+- **Presets:** `PresetStore` in `ledclock.h`. A preset is a 148-byte struct (`PresetData`) saved with ESPHome's preferences API, one entry per slot; new settings go into its spare bytes, where 0 keeps the old meaning, so saved presets survive firmware updates. The Preset and schedule selects get their options at runtime from the saved names.
 - **Text:** a best-effort 7-segment font (`glyph()`): digits, letters (some only in one case: `b d n r t`), `- _ = ' " ? ° ( ) /`; `.` shows as a low bar. Fields: big digits 4 characters, date row 3, small row 2; longer text scrolls.
 - **Brightness:** limited by `power_estimation` (900 + 500 mA), not by a colour cap (a `color_correct` cap is applied before gamma and ends up far too dim).
 - **Our unit:** two LEDs are missing (the temperature "1"), set with `temp_hundreds_removed: "2"` and `chain_b_leds: "43"`; `show_skipping()` leaves them out. GPIO6/GPIO7 are held low as spare pins (they carried minutes/temperature data in an earlier wiring); harmless on any build.
 
 ## Ideas
 
+- **Presets, later:** schedule entries per weekday; per-row colours; a preset playlist (cycle through presets, like WLED's).
 - **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. Light sensor → `adc` → auto-brightness. IR receiver → `remote_receiver` (the C3's RMT RX channels are separate from TX). Buttons → `binary_sensor` (switch screens). Buzzer → `rtttl` alarms.
-- Screen rotation (e.g. clock, then temperature on the big digits every 30 s); per-row colours; PM icon as a "Wi-Fi lost" warning.
+- PM icon as a "Wi-Fi lost" warning.
 - Time: with no network, expect ~1–3 s/day drift; DST keeps working offline once synced. Milliseconds are a show-off: NTP is only good to ±10–50 ms.
