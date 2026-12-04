@@ -29,7 +29,8 @@ const ID = {
   altSmall: 'select/Alternate small row', altEvery: 'number/Alternate every',
   altFor: 'number/Alternate for', hourly: 'select/On the hour',
   display: 'light/Display', effect: 'select/Effect', speed: 'number/Effect speed',
-  accent: 'light/Accent colour', accentIcons: 'switch/Accent colour on icons',
+  accent: 'light/Accent colour', iconColour: 'select/Icons colour', iconDigits: 'text/Icons in digit colour',
+  msStyle: 'select/Milliseconds', spinner: 'switch/Spinner while syncing',
   bigColour: 'select/Big digits colour', smallColour: 'select/Top right colour', dateColour: 'select/Bottom right colour',
   msg: 'text/Message', msgArea: 'select/Message area', msgFor: 'number/Message for', msgStyle: 'select/Message style',
   msgShow: 'button/Show message', msgClear: 'button/Clear messages',
@@ -309,6 +310,50 @@ function lightCtl(id, label, withSwitch) {
   return row(label, ...[sw, colour, withSwitch ? bri : null].filter(Boolean));
 }
 
+// Icons that take their digits' colour: one chip per icon LED. The entity holds names
+// (= ICONS in ledclock.h); it also takes COLON (both dots), ALARM1/2, °C/°F, DAYS and ALL.
+const ICON_CHIPS = [
+  ['MON', 'Mon'], ['TUE', 'Tue'], ['WED', 'Wed'], ['THU', 'Thu'], ['FRI', 'Fri'], ['SAT', 'Sat'], ['SUN', 'Sun'],
+  ['PM', 'PM'], ['COLON-TOP', 'Colon, top dot'], ['COLON-BOTTOM', 'Colon, bottom dot'], ['AL1', 'AL1'], ['AL2', 'AL2'],
+  ['C', '°C'], ['F', '°F'], ['DST', 'DST'], ['M', 'M'], ['D', 'D'],
+];
+const ICON_HOME = { C: 'top right', F: 'top right', DST: 'top right', M: 'bottom right', D: 'bottom right' };
+function iconNames(s) {
+  const all = ICON_CHIPS.map((c) => c[0]), set = new Set();
+  for (let w of (s || '').toUpperCase().split(/[ ,]+/)) {
+    w = w.replace(/^°/, '');
+    if (w === 'COLON' || w === ':') ['COLON-TOP', 'COLON-BOTTOM'].forEach((n) => set.add(n));
+    else if (w === 'ALARM1' || w === 'ALARM2') set.add('AL' + w.slice(-1));
+    else if (w === 'DAYS') all.slice(0, 7).forEach((n) => set.add(n));
+    else if (w === 'ALL') all.forEach((n) => set.add(n));
+    else if (all.includes(w)) set.add(w);
+  }
+  return set;
+}
+function iconDigitsCtl(id) {
+  // The list as last sent, until the clock echoes it (quick clicks build on it, like drawing)
+  let local = null, sentAt = 0;
+  const current = () => (local !== null && Date.now() - sentAt < 3000 ? local : val(id));
+  const chips = ICON_CHIPS.map(([name, label]) => h('button', {
+    class: 'chip',
+    title: `${label}: in the ${ICON_HOME[name] || 'big digits'} colour (on) or the Icons colour (off)`,
+    onclick: () => {
+      const set = iconNames(current());
+      set.has(name) ? set.delete(name) : set.add(name);
+      local = ICON_CHIPS.map((c) => c[0]).filter((n) => set.has(n)).join(' ');
+      sentAt = Date.now();
+      dirty = true;
+      post(id, 'set', { value: local });
+    },
+  }, label));
+  views.push(() => {
+    if (local !== null && val(id) === local) local = null;
+    const set = iconNames(current());
+    chips.forEach((c, k) => { c.classList.toggle('active', set.has(ICON_CHIPS[k][0])); c.disabled = !cache.has(id); });
+  });
+  return h('div', { class: 'chips', 'data-id': id }, ...chips);
+}
+
 // ------------------------------------------------------------------ the editor page
 let editor = null, face = null, drawMode = false;
 // The live picture (see pollFace): Live on/off is remembered per browser
@@ -472,10 +517,10 @@ function build() {
       card('Layout', 'saved in presets',
         h('div', { class: 'grid' },
           selectCtl(ID.big, 'Big digits'), selectCtl(ID.small, 'Top right (small row)'), selectCtl(ID.date, 'Bottom right (date row)'),
-          selectCtl(ID.colon, 'Colon'), switchCtl(ID.weekday, 'Weekday LEDs'), selectCtl(ID.dst, 'DST icon'),
+          selectCtl(ID.msStyle, 'Milliseconds'), selectCtl(ID.colon, 'Colon'), switchCtl(ID.weekday, 'Weekday LEDs'), selectCtl(ID.dst, 'DST icon'),
           selectCtl(ID.pmIcon, 'PM icon'), selectCtl(ID.unitIcons, '°C / °F icons'), selectCtl(ID.mdIcons, 'M / D icons')),
         textCtl(ID.text, 'Custom text', { placeholder: 'shown by areas set to Custom text' }),
-        h('p', { class: 'note' }, 'Icons: Auto follows what the areas show (PM with 12-hour time after noon, °C/°F with the temperature top right, M/D with the date bottom right). In any text, {abg} is one digit with segments a, b and g lit: a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle. Drawn segments (✎ on the preview) light any LED on top.')),
+        h('p', { class: 'note' }, 'Icons: Auto follows what the areas show (PM with 12-hour time after noon, °C/°F with the temperature top right, M/D with the date bottom right). Milliseconds: Simulated keeps the hundreds real and makes up the tens and ones, which no refresh can show (use Refresh “Calm digits, fast rows” or Smooth). In any text, {abg} is one digit with segments a, b and g lit: a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle. Drawn segments (✎ on the preview) light any LED on top.')),
       card('Behaviour', 'saved in presets',
         h('div', { class: 'grid' },
           selectCtl(ID.anim, 'Animate changes'), numberCtl(ID.animMs, 'Animation time'),
@@ -489,11 +534,15 @@ function build() {
         cbNote,
         h('div', { class: 'grid' },
           lightCtl(ID.display, 'Display', true), selectCtl(ID.effect, 'Effect'), numberCtl(ID.speed, 'Effect speed'),
-          lightCtl(ID.accent, 'Accent colour', false), switchCtl(ID.accentIcons, 'Accent colour on icons')),
+          lightCtl(ID.accent, 'Accent colour', false)),
         h('h3', {}, 'Colour per area'),
         h('div', { class: 'grid' },
           selectCtl(ID.bigColour, 'Big digits'), selectCtl(ID.smallColour, 'Top right'),
-          selectCtl(ID.dateColour, 'Bottom right'), selectCtl(ID.drawColour, 'Drawn segments'))),
+          selectCtl(ID.dateColour, 'Bottom right'), selectCtl(ID.drawColour, 'Drawn segments'),
+          selectCtl(ID.iconColour, 'Icons')),
+        h('h3', {}, 'Icons in their digits’ colour'),
+        h('p', { class: 'note' }, 'Picked icons take the colour of the digits they sit next to instead of the Icons colour: weekdays, PM, the colon dots and AL1/AL2 the big digits; °C, °F and DST the top right; M and D the bottom right. Each colon dot on its own.'),
+        iconDigitsCtl(ID.iconDigits)),
       card('Messages', 'on top of the screen for a while, not saved',
         h('div', { class: 'grid' },
           textCtl(ID.msg, 'Text'), selectCtl(ID.msgArea, 'Area'), numberCtl(ID.msgFor, 'For'), selectCtl(ID.msgStyle, 'Style')),
@@ -508,7 +557,8 @@ function build() {
         h('div', { class: 'grid' },
           selectCtl(ID.tz, 'Timezone'), numberCtl(ID.tzMsg, 'Show its name for'), numberCtl(ID.presetMsg, 'Show preset name for'),
           switchCtl(ID.h12, '12-hour clock'), switchCtl(ID.leadingZero, 'Leading zero'), selectCtl(ID.unit, 'Temperature unit'),
-          selectCtl(ID.cdArea, 'Countdown shows on'), selectCtl(ID.refresh, 'Refresh'))),
+          selectCtl(ID.cdArea, 'Countdown shows on'), selectCtl(ID.refresh, 'Refresh'),
+          switchCtl(ID.spinner, 'Spinner top right until the time is synced'))),
       h('p', { class: 'foot' }, 'Changes apply to the clock at once. A preset only changes when you Save. Home Assistant sees new or renamed presets after it reconnects.')),
     h('div', { id: 'lc-toast' }));
   document.body.appendChild(editor);
@@ -572,6 +622,7 @@ const STYLE = `
 #lc-editor .chips{display:flex;flex-wrap:wrap;gap:8px}
 #lc-editor .chip{border-radius:999px}
 #lc-editor .chip.active{background:var(--accent);border-color:var(--accent);color:#fff}
+#lc-editor .chip:disabled{opacity:.5;cursor:default}
 #lc-editor .status{font-size:13px;color:var(--muted);margin:4px 0 0;min-height:1.2em}
 #lc-editor .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 #lc-editor .seg[hidden]{display:none}

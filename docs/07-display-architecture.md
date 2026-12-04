@@ -46,7 +46,7 @@ The canvas no longer stores "on/off/icon" but **which layer and area lit each LE
 | Paint | Colour |
 |---|---|
 | area | that area's colour mode: Display + effect, Accent, or Display without effect |
-| icon | Accent if "Accent colour on icons", else Display + effect |
+| icon | the "Icons colour" mode (Display + effect / Accent / Display); an icon listed in "Icons in digit colour" takes its home area's mode instead |
 | drawn | the "Drawn segments colour" mode |
 | overlay *k* | its own: an RGB colour, Accent, or (default) the area's paint is used instead |
 | (hourly show) | every LED takes the effect |
@@ -65,7 +65,13 @@ Sources: Home Assistant actions (`show_message`, `show_text`, `clear_messages`),
 
 - **In text:** `{abg}` is one digit with segments a, b and g lit, anywhere text goes (custom text, messages, Home Assistant). Segments: a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle.
 - **Drawn segments:** a 113-bit mask of LEDs (any segment or icon) lit on top of the screen, saved in the preset. As text: 29 hex digits, LED *k* = bit *k* (chain A 0..67, chain B 0..44 as 68..112; hex digit *j* = LEDs 4*j*..4*j*+3, lowest bit first). The editor draws it by clicking the preview.
-- **Icons:** modes per icon group, a message on the icons area (`AL1 PM DST`), or drawn.
+- **Icons:** modes per icon group, a message on the icons area (`AL1 PM DST`), or drawn. Colour: per icon LED, the Icons colour or its home area's (below).
+
+### Icon colours
+
+Every icon LED is in one table (`ICONS` in `ledclock.h`: name, LED, home area). The home area is the digits it sits next to: weekdays, PM, both colon dots and AL1/AL2 → big digits; °C, °F, DST → top right; M, D → bottom right. **Icons in digit colour** is a list of names (`COLON-TOP M D`, also `COLON`, `DAYS`, `ALL`); a listed icon is coloured like its home area, the rest take the **Icons colour**. The same names (and parser) serve messages on the icons area. Saved in presets with the colours: 3 bytes, one bit per icon (17 icons).
+
+The Icons colour select replaced the "Accent colour on icons" switch and reuses its preset byte (0 = effect, 1 = accent, as the switch stored them; 2 = Display colour is new). The old switch also ignored Accent with the Gradient effect; the select doesn't.
 
 Per-LED colours are not stored (a preset has a colour per area and one for the drawing); a full RGB per LED would be 339 bytes per preset.
 
@@ -92,4 +98,5 @@ Saved settings and presets store **positions** in option lists and raw bytes:
 - **Option lists** that change at runtime (presets) reach Home Assistant only when it reconnects.
 - **Wi-Fi:** the clock transmits entity changes (to the event stream and Home Assistant) and, only while an editor on screen asks, the face (about 1.4 KB/s). Nothing per frame.
 - **CPU:** the C3 has no FPU; effects do a few float operations per LED per frame (plasma uses a sine table). A 20 ms frame stays well within budget.
+- **Fast content:** the canvas marks a chain *fast* when its content moves faster than Calm's 4 per second (the sync spinner, 11 steps a second): that chain is sent on every change while it lasts, like during an animation.
 - **Not done (yet):** per-weekday schedule entries, preset playlists (cycle through presets like WLED), per-LED colours, the board's sensors (temperature, light, IR, buttons, buzzer).

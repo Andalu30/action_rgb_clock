@@ -17,7 +17,7 @@ Reverse-engineering the **Action "RGB Digital Wall Clock"** (item 108779 / 32243
 | Disassembly | ✅ 8 front-cover screws under the sticker + 8 PCB screws | [05](docs/05-disassembly.md) |
 | LEDs | ✅ 4 WS2812 chains (36 + 32 + 25 + 20), map verified | [hardware](hardware/README.md#led-chains) |
 | ESP32-C3 driving all LEDs | ✅ ESPHome's own `esp32_rmt_led_strip`, chains joined in pairs by 2 jumpers | [06](docs/06-led-conversion.md) |
-| Clock firmware | ✅ Layered display: presets you save and load (like WLED; 7 built in) with a daily schedule, segment-level control (raw segments, drawn segments, icon modes), colour per area, 14 position-aware effects, messages on any area from Home Assistant, an editor page with a live preview, animations, alternate views, countdown, scrolling text, effects, timezones, calm (low-flicker) refresh, Home Assistant actions; separate test mode | [firmware](firmware/esphome/README.md) |
+| Clock firmware | ✅ Layered display: presets you save and load (like WLED; 7 built in) with a daily schedule, segment-level control (raw segments, drawn segments, icon modes), colour per area and per icon (each colon dot can follow the digits or the icons), simulated milliseconds, a spinner while syncing, 14 position-aware effects, messages on any area from Home Assistant, an editor page with a live preview, animations, alternate views, countdown, scrolling text, effects, timezones, calm (low-flicker) refresh, Home Assistant actions; separate test mode | [firmware](firmware/esphome/README.md) |
 | Temperature, light sensor, IR, buttons, buzzer | 🔍 found on the PCB; pins still to trace | [hardware](hardware/README.md#peripherals-status) |
 
 ## Docs
