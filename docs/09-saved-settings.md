@@ -7,7 +7,7 @@ Every setting that survives a reboot, where it lives on each board, how full eac
 | What | ESP32-C3 | ESP8266 |
 |---|---|---|
 | Presets (16 slots × 148 bytes, `PresetData`) | NVS, one entry per slot | **Our flash sectors** (`FlashPair`) |
-| Active preset, the preset each schedule entry loads (`Meta`) | NVS, one entry | **Our flash sectors** |
+| Active preset, the preset each schedule entry loads (`Meta` for entries 1–4, `SchedMore` for 5–8) | NVS, two entries | **Our flash sectors** |
 | Live settings a preset covers: layout, behaviour, colour choices, effect, custom text, drawn segments, icon colours | ESPHome, one entry per entity | **Our flash sectors** (written 5 s after the last change, at most a minute later) |
 | NTP server | ESPHome | **Our flash sectors** (since the sleep window; see [below](#the-esp8266s-esphome-store-128-words)) |
 | Message text | ESPHome | Not kept |
@@ -20,7 +20,7 @@ Two switches in the board files decide the ESP8266 column: `restore_layout`, `re
 
 ## ESPHome's store
 
-**ESP32:** NVS, one entry per saved entity, keyed by a hash of the entity's name. Plenty of room. **Renaming an entity loses its saved value** (and Home Assistant sees a new entity), so names stay as they are. Presets use their own keys, `fnv1_hash("ledclock_presets_v2") + slot`, and `Meta` the one below them (`PresetStore::setup` in `ledclock.h`).
+**ESP32:** NVS, one entry per saved entity, keyed by a hash of the entity's name. Plenty of room. **Renaming an entity loses its saved value** (and Home Assistant sees a new entity), so names stay as they are. Presets use their own keys, `fnv1_hash("ledclock_presets_v2") + slot`, `Meta` the one below them and `SchedMore` the one below that (`PresetStore::setup` in `ledclock.h`). A record's size is part of what is checked on load, so `Meta` keeps its size: entries 5–8 got a record of their own rather than growing it (growing it would have lost the active preset and the schedule once).
 
 **ESP8266:** 512 bytes (128 words) in all, with `restore_from_flash: true`. ESPHome writes changes to flash at most once a minute.
 
@@ -35,7 +35,7 @@ tools/saved_settings.py firmware/esphome/ledclock-esp8266.yaml --markdown   # th
 
 ### The ESP8266's ESPHome store (128 words)
 
-Each value takes its size rounded up to whole words, plus one checksum word. As of 2026-12-22 (the sleep window added, the NTP server moved out):
+Each value takes its size rounded up to whole words, plus one checksum word. As of 2026-12-22 (the sleep window added, the NTP server moved out, the schedule at 8 entries):
 
 | Setting | Kind | Bytes | Words |
 |---|---|---:|---:|
@@ -46,6 +46,10 @@ Each value takes its size rounded up to whole words, plus one checksum word. As 
 | Schedule 2 at | time | 3 | 2 |
 | Schedule 3 at | time | 3 | 2 |
 | Schedule 4 at | time | 3 | 2 |
+| Schedule 5 at | time | 3 | 2 |
+| Schedule 6 at | time | 3 | 2 |
+| Schedule 7 at | time | 3 | 2 |
+| Schedule 8 at | time | 3 | 2 |
 | Sleep at | time | 3 | 2 |
 | Wake at | time | 3 | 2 |
 | Countdown shows on | select | 4 | 2 |
@@ -72,9 +76,9 @@ Each value takes its size rounded up to whole words, plus one checksum word. As 
 | Preset name for | number | 4 | 2 |
 | Sync display for | number | 4 | 2 |
 | Timezone name for | number | 4 | 2 |
-| **Total** | | | **110** |
+| **Total** | | | **118** |
 
-**110 of 128 words, 18 free.** Before the sleep window it was 117: the window's five settings (10 words) would have left 1 word, so the NTP server (a 63-character text, 17 words, changed about never) moved into our flash sectors to make room.
+**118 of 128 words, 10 free.** Before the sleep window it was 117: the window's five settings (10 words) would have left 1 word, so the NTP server (a 63-character text, 17 words, changed about never) moved into our flash sectors to make room (110). Schedule entries 5–8 then took 8 more: their times are here, their presets with the rest of the schedule in our sectors.
 
 **If it fills up again,** move the next ones out, least important first: Weekday LEDs (saved twice on the ESP8266: here and with the live settings, so 2 words for nothing), then the countdown minutes and seconds, then the message and pop-up timings. The two lights (24 words) stay with ESPHome on purpose: keeping them in our sectors would rewrite a flash sector on every dimming.
 
@@ -89,8 +93,9 @@ Each value takes its size rounded up to whole words, plus one checksum word. As 
 | Slots | 2368 | 16 × `PresetData` |
 | Live settings | 148 | one `PresetData` (`live_record()`: colours and text, no lights) |
 | NTP server | 64 | the text, NUL-terminated (added 2026-12-22) |
+| `SchedMore` | 4 | the preset schedule entries 5–8 load (added 2026-12-22) |
 
-2604 of 4096 bytes. The size in the header tells layouts apart: an image from before the NTP server (2524 bytes of parts) still loads, with no NTP server. Any later change of a part's size needs the same: load the old layout too (`PresetStore::flash_load_`).
+2608 of 4096 bytes. The size in the header tells layouts apart: the first layout (meta, slots, live settings: 2524 bytes of parts) still loads, with no NTP server and entries 5–8 off. Any later change of a part's size needs the same: load the old layout too (`PresetStore::flash_load_`).
 
 ## Adding a saved setting
 

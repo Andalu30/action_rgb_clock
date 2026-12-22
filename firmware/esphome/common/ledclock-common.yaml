@@ -103,6 +103,15 @@ esphome:
           c.sched_time[1] = id(dt_sched2);
           c.sched_time[2] = id(dt_sched3);
           c.sched_time[3] = id(dt_sched4);
+          // every entry must be bound (N_SCHEDULE in ledclock.h)
+          c.sched_preset[4] = id(sel_sched5);
+          c.sched_preset[5] = id(sel_sched6);
+          c.sched_preset[6] = id(sel_sched7);
+          c.sched_preset[7] = id(sel_sched8);
+          c.sched_time[4] = id(dt_sched5);
+          c.sched_time[5] = id(dt_sched6);
+          c.sched_time[6] = id(dt_sched7);
+          c.sched_time[7] = id(dt_sched8);
           c.ntp = id(txt_ntp);
           ledclock::sleep_window().bind(id(sw_sleep), id(dt_sleep), id(dt_wake));
           ledclock::presets().setup();   // ESP8266: also sets the NTP server it keeps
@@ -315,6 +324,47 @@ datetime:
     restore_value: true
     initial_value: "18:00:00"
     web_server: {sorting_group_id: grp_schedule, sorting_weight: 7}
+  # Entries 5-8 (added later): empty ("Off") until set
+  - platform: template
+    id: dt_sched5
+    type: time
+    name: Schedule 5 at
+    icon: mdi:clock-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "00:00:00"
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 9}
+  - platform: template
+    id: dt_sched6
+    type: time
+    name: Schedule 6 at
+    icon: mdi:clock-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "00:00:00"
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 11}
+  - platform: template
+    id: dt_sched7
+    type: time
+    name: Schedule 7 at
+    icon: mdi:clock-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "00:00:00"
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 13}
+  - platform: template
+    id: dt_sched8
+    type: time
+    name: Schedule 8 at
+    icon: mdi:clock-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    initial_value: "00:00:00"
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 15}
   # Sleep window (ledclock::SleepWindow): from "Sleep at" to "Wake at", every day, the display
   # does what "While asleep" says. Saved by ESPHome on both boards.
   - platform: template
@@ -695,7 +745,8 @@ select:
     web_server: {sorting_group_id: grp_messages, sorting_weight: 4}
 
   # ---------------------------------------------------------------- schedule
-  # Daily: at "Schedule N at", load "Schedule N preset". Options are replaced at boot by
+  # Daily: at "Schedule N at", load "Schedule N preset" (8 entries; "Off" = an empty one, which
+  # the editor hides). Options are replaced at boot by
   # "Off" + the presets (ledclock::PresetStore remembers the preset itself, so renaming it
   # keeps the entry and deleting it turns the entry off).
   - platform: template
@@ -738,6 +789,46 @@ select:
     initial_option: "Off"
     on_value: [lambda: 'if (id(g_ready)) ledclock::presets().on_schedule_select(3, i);']
     web_server: {sorting_group_id: grp_schedule, sorting_weight: 8}
+  - platform: template
+    id: sel_sched5
+    name: Schedule 5 preset
+    icon: mdi:calendar-clock
+    entity_category: config
+    optimistic: true
+    options: ["Off"]
+    initial_option: "Off"
+    on_value: [lambda: 'if (id(g_ready)) ledclock::presets().on_schedule_select(4, i);']
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 10}
+  - platform: template
+    id: sel_sched6
+    name: Schedule 6 preset
+    icon: mdi:calendar-clock
+    entity_category: config
+    optimistic: true
+    options: ["Off"]
+    initial_option: "Off"
+    on_value: [lambda: 'if (id(g_ready)) ledclock::presets().on_schedule_select(5, i);']
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 12}
+  - platform: template
+    id: sel_sched7
+    name: Schedule 7 preset
+    icon: mdi:calendar-clock
+    entity_category: config
+    optimistic: true
+    options: ["Off"]
+    initial_option: "Off"
+    on_value: [lambda: 'if (id(g_ready)) ledclock::presets().on_schedule_select(6, i);']
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 14}
+  - platform: template
+    id: sel_sched8
+    name: Schedule 8 preset
+    icon: mdi:calendar-clock
+    entity_category: config
+    optimistic: true
+    options: ["Off"]
+    initial_option: "Off"
+    on_value: [lambda: 'if (id(g_ready)) ledclock::presets().on_schedule_select(7, i);']
+    web_server: {sorting_group_id: grp_schedule, sorting_weight: 16}
 
   # ---------------------------------------------------------------- effects
   - platform: template

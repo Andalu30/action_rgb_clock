@@ -1627,7 +1627,7 @@ class HourChime {
 //
 // A daily window, "Sleep at" to "Wake at" (across midnight too), when the display goes dark
 // or dims: the "While asleep" select. Worked out from the time every second, so a reboot in the
-// window comes back asleep once the time is synced (until then: awake). "Sleep now" and
+// window comes back asleep (a restart keeps the time; after a power cut, once it is synced). "Sleep now" and
 // "Wake now" override the window until it next starts or ends. Only in Live mode; the settings
 // themselves are never touched, so waking up is just drawing again. The ESP keeps running:
 // the LEDs draw their idle current anyway (docs/07-display-architecture.md#sleep).
@@ -1718,7 +1718,8 @@ inline SleepWindow &sleep_window() {
 constexpr int MAX_PRESETS = 16;
 constexpr int PRESET_NAME_LEN = 47;  // bytes (accented letters take 2) = max_length of "Preset name"
 constexpr int PRESET_TEXT_LEN = 40;  // bytes = max_length of "Custom text"
-constexpr int N_SCHEDULE = 4;
+constexpr int N_SCHEDULE = 8;        // schedule entries ("Off" = an empty one)
+constexpr int N_SCHEDULE_META = 4;   // of those, kept in Meta (entries 1-4: its size is stored, keep it)
 constexpr int NTP_LEN = 63;          // bytes = max_length of "NTP server"
 constexpr uint8_t PRESET_FORMAT = 2;
 enum PresetFlag : uint8_t { PF_LOOK = 1, PF_BRIGHTNESS = 2, PF_TEXT = 4 };
@@ -1995,7 +1996,7 @@ inline PresetData live_record() {
 /// mini's 4 MB layout leaves empty: it starts at 0x3FB000, with ESPHome's own saved settings,
 /// RF calibration and Wi-Fi data above it). A smaller layout: nothing is stored (logged).
 /// Changing the parts' sizes makes old contents invalid (they are checked): load the old layout
-/// too (PresetStore::flash_load_ does, for the image from before the NTP server was in it).
+/// too (PresetStore::flash_load_ does, for the first layout).
 class FlashPair {
  public:
   struct Part {
@@ -2133,19 +2134,23 @@ class PresetStore {
         normalise(this->slot_[i]);
     }
     this->pref_meta_ = esphome::global_preferences->make_preference<Meta>(base - 1);
+    this->pref_more_ = esphome::global_preferences->make_preference<SchedMore>(base - 2);
+    if (!this->pref_more_.load(&this->more_))
+      memset(this->more_.sched, -1, sizeof(this->more_.sched));  // none yet: entries 5-8 off
     if (!this->pref_meta_.load(&this->meta_) || !this->meta_.seeded) {
 #endif
       // First boot: the built-in presets, once (deleting them all later sticks)
       this->meta_ = Meta{};
       memset(this->meta_.sched, -1, sizeof(this->meta_.sched));
+      memset(this->more_.sched, -1, sizeof(this->more_.sched));
       this->meta_.seeded = 1;
       this->restore_defaults(false);
       this->meta_.active = 0;
       this->save_meta_(true);
     }
-    for (auto &k : this->meta_.sched)
-      if (!this->used(k))
-        k = -1;
+    for (int k = 0; k < N_SCHEDULE; k++)
+      if (!this->used(this->sched_(k)))
+        this->sched_(k) = -1;
     if (!this->used(this->meta_.active))
       this->meta_.active = -1;
     this->rebuild_options();
@@ -2187,7 +2192,7 @@ class PresetStore {
   void on_schedule_select(int k, size_t index) {
     if (this->quiet_ || k < 0 || k >= N_SCHEDULE)
       return;
-    this->meta_.sched[k] = index >= 1 && index <= this->order_.size() ? this->order_[index - 1] : -1;
+    this->sched_(k) = index >= 1 && index <= this->order_.size() ? this->order_[index - 1] : -1;
     this->save_meta_(false);
   }
 
@@ -2206,7 +2211,7 @@ class PresetStore {
     this->latest_minute_ = minute;
     for (int k = 0; k < N_SCHEDULE; k++) {
       const auto *te = controls().sched_time[k];
-      const int slot = this->meta_.sched[k];
+      const int slot = this->sched_(k);
       if (this->used(slot) && te->has_state() && te->hour == t.tm_hour && te->minute == t.tm_min) {
         ESP_LOGI("preset", "Schedule %d: %02d:%02d, loading %s", k + 1, t.tm_hour, t.tm_min, this->slot_[slot].name);
         this->load(slot);
@@ -2300,9 +2305,9 @@ class PresetStore {
       this->status_("Not deleted: no preset called " + name);
       return;
     }
-    for (auto &k : this->meta_.sched)  // schedule entries that loaded it: off
-      if (k == slot)
-        k = -1;
+    for (int k = 0; k < N_SCHEDULE; k++)  // schedule entries that loaded it: off
+      if (this->sched_(k) == slot)
+        this->sched_(k) = -1;
     if (this->meta_.active == slot)
       this->meta_.active = -1;
     this->save_meta_(false);
@@ -2374,7 +2379,7 @@ class PresetStore {
       sel->traits.set_options_static(this->sched_opts_, n + 1);
       size_t index = 0;
       for (size_t j = 0; j < n; j++)
-        if (this->order_[j] == this->meta_.sched[k])
+        if (this->order_[j] == this->sched_(k))
           index = j + 1;
       this->quiet_ = true;
       sel->publish_state(index);
@@ -2398,8 +2403,14 @@ class PresetStore {
   struct Meta {
     uint8_t seeded;             // built-ins written (first boot done)
     int8_t active;              // last loaded/saved preset (what Save and Rename act on), -1 = none
-    int8_t sched[N_SCHEDULE];   // preset slot each schedule entry loads, -1 = off
+    int8_t sched[N_SCHEDULE_META];  // preset slot schedule entries 1-4 load, -1 = off
   };
+  /// Schedule entries 5-8 (added later, stored on their own so Meta keeps its size)
+  struct SchedMore {
+    int8_t sched[N_SCHEDULE - N_SCHEDULE_META];
+  };
+  /// The preset slot schedule entry k loads (-1 = off), wherever it is stored.
+  int8_t &sched_(int k) { return k < N_SCHEDULE_META ? this->meta_.sched[k] : this->more_.sched[k - N_SCHEDULE_META]; }
 
   static std::string trimmed_(const std::string &s) {
     const size_t a = s.find_first_not_of(' '), b = s.find_last_not_of(' ');
@@ -2436,26 +2447,32 @@ class PresetStore {
       this->mark_dirty_(uptime_ms());  // with the next write, or by check() a few seconds later
 #else
     this->pref_meta_.save(&this->meta_);
+    this->pref_more_.save(&this->more_);
     if (sync)
       esphome::global_preferences->sync();
 #endif
   }
 #ifdef USE_ESP8266
-  // The image: meta (8 bytes), the 16 slots, the live settings, the NTP server (64 bytes, added
-  // later). An image from before the NTP server (3 parts) still loads: its size tells them apart.
+  // The image: meta (8 bytes), the 16 slots, the live settings, then (added 2026-12-22) the NTP
+  // server (64 bytes) and schedule entries 5-8 (4 bytes). An image from before those (the first
+  // 3 parts only) still loads: the size in its header tells them apart. docs/09-saved-settings.md
+  static constexpr int PARTS = 5, PARTS_V1 = 3;
   bool flash_load_() {
     static_assert(sizeof(Meta) <= 8, "Meta is stored in 8 bytes on the ESP8266");
-    static_assert(sizeof(ntp_) % 4 == 0, "FlashPair parts are whole words");
+    static_assert(sizeof(ntp_) % 4 == 0 && sizeof(more_) % 4 == 0, "FlashPair parts are whole words");
     uint32_t meta[2] = {0, 0};
-    const FlashPair::Part parts[] = {{meta, sizeof(meta)},
-                                     {this->slot_, sizeof(this->slot_)},
-                                     {&this->live_, sizeof(this->live_)},
-                                     {this->ntp_, sizeof(this->ntp_)}};
-    bool ok = this->flash_.load(parts, 4);
-    if (!ok && (ok = this->flash_.load(parts, 3)))
-      ESP_LOGI("preset", "Presets from before the NTP server was kept with them: loaded");
-    if (!ok || this->ntp_[sizeof(this->ntp_) - 1] != '\0')
+    const FlashPair::Part parts[PARTS] = {{meta, sizeof(meta)},
+                                          {this->slot_, sizeof(this->slot_)},
+                                          {&this->live_, sizeof(this->live_)},
+                                          {this->ntp_, sizeof(this->ntp_)},
+                                          {&this->more_, sizeof(this->more_)}};
+    bool ok = this->flash_.load(parts, PARTS), all = ok;
+    if (!ok && (ok = this->flash_.load(parts, PARTS_V1)))
+      ESP_LOGI("preset", "Presets in the first layout (no NTP server, 4 schedule entries): loaded");
+    if (!all || this->ntp_[sizeof(this->ntp_) - 1] != '\0')
       memset(this->ntp_, 0, sizeof(this->ntp_));  // not in the image (or garbage from a failed read)
+    if (!all)
+      memset(this->more_.sched, -1, sizeof(this->more_.sched));
     memcpy(&this->meta_, meta, sizeof(Meta));
     return ok;
   }
@@ -2463,11 +2480,12 @@ class PresetStore {
     this->dirty_ = false;
     uint32_t meta[2] = {0, 0};
     memcpy(meta, &this->meta_, sizeof(Meta));
-    const FlashPair::Part parts[] = {{meta, sizeof(meta)},
-                                     {this->slot_, sizeof(this->slot_)},
-                                     {&this->live_, sizeof(this->live_)},
-                                     {this->ntp_, sizeof(this->ntp_)}};
-    if (FlashPair::usable() && !this->flash_.save(parts, 4))
+    const FlashPair::Part parts[PARTS] = {{meta, sizeof(meta)},
+                                          {this->slot_, sizeof(this->slot_)},
+                                          {&this->live_, sizeof(this->live_)},
+                                          {this->ntp_, sizeof(this->ntp_)},
+                                          {&this->more_, sizeof(this->more_)}};
+    if (FlashPair::usable() && !this->flash_.save(parts, PARTS))
       ESP_LOGE("preset", "Writing the presets to flash failed");
   }
   void mark_dirty_(uint32_t now) {
@@ -2497,9 +2515,11 @@ class PresetStore {
 #else
   esphome::ESPPreferenceObject pref_[MAX_PRESETS];
   esphome::ESPPreferenceObject pref_meta_;
+  esphome::ESPPreferenceObject pref_more_;  // SchedMore, key base - 2
 #endif
   bool batch_{false};  // restore_defaults(): write once at the end
   Meta meta_{0, -1, {-1, -1, -1, -1}};
+  alignas(4) SchedMore more_{{-1, -1, -1, -1}};
   const char *preset_opts_[MAX_PRESETS + 1]{};
   const char *sched_opts_[MAX_PRESETS + 1]{};
   std::vector<int> order_;   // option index -> slot

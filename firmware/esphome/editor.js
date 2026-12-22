@@ -45,7 +45,7 @@ const ID = {
   sleepShow: 'select/While asleep', sleepLevel: 'number/Brightness while asleep',
   sleepNow: 'button/Sleep now', wakeNow: 'button/Wake now', asleep: 'binary_sensor/Asleep',
 };
-const SCHEDULE = [1, 2, 3, 4].map((n) => ({ at: `time/Schedule ${n} at`, preset: `select/Schedule ${n} preset` }));
+const SCHEDULE = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ at: `time/Schedule ${n} at`, preset: `select/Schedule ${n} preset` }));
 const ALL_IDS = [...Object.values(ID), ...SCHEDULE.flatMap((s) => [s.at, s.preset])].filter((id) => !id.startsWith('button/'));
 // Selects whose options the clock changes at runtime (the preset list)
 const DYNAMIC = [ID.preset, ...SCHEDULE.map((s) => s.preset)];
@@ -492,6 +492,28 @@ function syncInfo() {
   return p;
 }
 
+// Schedule: the entries in use (preset not Off), plus any opened with "Add entry"; the rest hidden
+function scheduleRows() {
+  const opened = new Set();
+  const used = (k) => (val(SCHEDULE[k].preset) ?? 'Off') !== 'Off';
+  const rows = SCHEDULE.map((s, k) => h('div', { class: 'sched-row' },
+    h('span', {}, `${k + 1}`), timeCtl(s.at, null), selectCtl(s.preset, null)));
+  const empty = h('p', { class: 'note' }, 'No entries. To turn the display off at night, use Sleep above.');
+  const add = h('button', {
+    onclick: () => {
+      const k = SCHEDULE.findIndex((_, i) => !used(i) && !opened.has(i));
+      if (k >= 0) { opened.add(k); dirty = true; }
+    },
+  }, 'Add entry');
+  views.push(() => {
+    let shown = 0;
+    rows.forEach((r, k) => { const on = used(k) || opened.has(k); r.style.display = on ? '' : 'none'; shown += on ? 1 : 0; });
+    empty.style.display = shown ? 'none' : '';
+    add.style.display = shown < SCHEDULE.length ? '' : 'none';
+  });
+  return [h('div', { class: 'sched' }, ...rows), empty, h('div', { class: 'actions' }, add)];
+}
+
 function sleepInfo() {
   const p = h('p', { class: 'note' });
   views.push(() => {
@@ -590,9 +612,7 @@ function build() {
           h('button', { onclick: () => post(ID.sleepNow, 'press'), title: 'Until the window next starts or ends' }, 'Sleep now'),
           h('button', { onclick: () => post(ID.wakeNow, 'press'), title: 'Until the window next starts or ends' }, 'Wake now')),
         sleepInfo()),
-      card('Schedule', 'every day, loads a preset at a time',
-        h('div', { class: 'sched' }, ...SCHEDULE.map((s, k) => h('div', { class: 'sched-row' },
-          h('span', {}, `${k + 1}`), timeCtl(s.at, null), selectCtl(s.preset, null))))),
+      card('Schedule', 'every day, loads a preset at a time', ...scheduleRows()),
       card('Clock', 'clock-wide, not in presets',
         h('div', { class: 'grid' },
           selectCtl(ID.tz, 'Timezone'), numberCtl(ID.tzMsg, 'Show its name for'), numberCtl(ID.presetMsg, 'Show preset name for'),
