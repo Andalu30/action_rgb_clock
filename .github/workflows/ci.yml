@@ -1,5 +1,6 @@
-# CI: the firmware must validate and compile (with no compiler warnings in our code), and the
-# editor page must parse. Runs on every pull request and on pushes to main.
+# CI: the firmware must validate and compile (with no compiler warnings in our code), the
+# ESP8266's saved settings must fit, and the editor page must parse. Runs on every pull request
+# and on pushes to main.
 name: CI
 
 on:
@@ -70,6 +71,14 @@ jobs:
           fi
           echo "### ${{ matrix.board }}" >> "$GITHUB_STEP_SUMMARY"
           grep -E "^(RAM|Flash):" compile.log >> "$GITHUB_STEP_SUMMARY" || true
+
+      # ESP8266: ESPHome's saved settings share 128 words and an overflow is silent (ESPHome's
+      # own check doesn't count most entities). This adds them all up: docs/09-saved-settings.md
+      - name: Saved settings fit
+        run: |
+          set -o pipefail
+          python ../../tools/saved_settings.py ledclock-${{ matrix.board }}.yaml --no-generate | tee settings.txt
+          tail -1 settings.txt >> "$GITHUB_STEP_SUMMARY"
 
   editor:
     name: Editor page parses

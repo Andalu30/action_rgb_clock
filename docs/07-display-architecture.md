@@ -61,6 +61,22 @@ Six slots (a message on each of the five areas plus a pop-up can all be up at on
 
 Sources: Home Assistant actions (`show_message`, `show_text`, `clear_messages`), the Message entities (text, area, duration, style, Show / Clear), the editor (which uses those entities), and the clock itself (pop-ups, "Show IP address").
 
+### Sleep
+
+A daily window, **Sleep at** to **Wake at**, when the display goes dark (`SleepWindow` in `ledclock.h`; settings in the firmware README's [Sleep](../firmware/esphome/README.md#sleep)). It sits after the layers, in Live mode only:
+
+| While asleep | What the canvas keeps | Brightness |
+|---|---|---|
+| Dark, messages show (default) | messages (overlays from the *message* source) and a running countdown; the rest is cleared | capped at **Brightness while asleep** |
+| Dark | nothing | – |
+| Dimmed | everything but the pop-ups | capped at **Brightness while asleep** |
+
+While asleep the hourly show is off, pop-ups (preset and timezone names, sync results) never show, and Smooth refresh acts as Calm, so a dark face is sent only on a change and on the 10 s full refresh. The animation, if any, still runs, so the face fades or rolls out at the start of the window.
+
+Why a window and not a schedule entry: it is worked out from the time every second, so a reboot at 03:00 comes back asleep (at once after a restart, which keeps the C3's clock; after a power cut once the time is synced), while a schedule entry fires once and is missed. The settings are never touched, so waking up is just drawing again. **Sleep now** / **Wake now** override it until the window next starts or ends.
+
+**Power:** the ESP keeps running. Deep sleep was looked at (2026-12-22) and left out: the ESPHome `deep_sleep` component can wake an ESP32 at a time of day (an ESP8266 only after a set time, at most a few hours, with GPIO16 wired to RST), but the clock would drop off Wi-Fi and Home Assistant every night, wake by rebooting, and leave the LED data lines floating, which lights LEDs at random ([06](06-led-conversion.md)). It would also save little: the LEDs are fed from the 5 V input with no switch, so they draw their idle current (WS2812-type: roughly 0.3–1 mA each, an estimate, not measured: 35–110 mA for 113 LEDs) whatever the ESP does, more than the ESP itself on Wi-Fi. The lever for real savings is switching the LEDs' 5 V at night (a MOSFET, with the data lines held low while the LEDs are off), not sleeping the ESP. Measure first (README Plan).
+
 ### Segment level
 
 - **In text:** `{abg}` is one digit with segments a, b and g lit, anywhere text goes (custom text, messages, Home Assistant). Segments: a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle.
@@ -91,6 +107,7 @@ Saved settings and presets store **positions** in option lists and raw bytes:
 2. **`PresetData` keeps its size** (148 bytes, enforced by a `static_assert`). New fields take bytes from `spare`, and **0 must mean "as before"** (so presets saved earlier load unchanged); `normalise()` fills in values that can't be 0.
 3. The internal effect `E_FLASH` sits at 100, clear of the selectable effects.
 4. Entity names never contain `/` (they are URL paths in the web API; ESPHome now warns, and from 2027.7 refuses).
+5. **Entity names never change**: on the ESP32 a saved value is keyed by a hash of the name, so a renamed entity starts from its default. On the ESP8266, adding or removing a saved setting resets the ones saved after it, once. What is saved where, and how full the ESP8266's store is: [09](09-saved-settings.md).
 
 ## Costs and limits
 

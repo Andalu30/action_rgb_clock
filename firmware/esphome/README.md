@@ -65,7 +65,7 @@ Both are the ESP8266's hardware ways to send WS2812 data: no CPU timing, so Wi-F
 
 - **GPIO3** is also the USB serial chip's TX line (through a resistor on the D1 mini). Logs still go out on GPIO1 (`logger: hardware_uart: UART0`); nothing can be typed in, which ESPHome doesn't need. While flashing over USB, chain A shows noise.
 - **GPIO2** is a strapping pin (must be high at boot: the D1 mini pulls it up, and an LED input doesn't pull it down) and carries the board's blue LED, which flickers with the data. The logger must not use UART1.
-- **Saved settings:** ESPHome keeps an ESP8266's saved settings in 512 bytes of flash in all (`restore_from_flash: true`), far less than this firmware's (presets alone: 16 × 148 bytes). So on the ESP8266 the presets, the schedule, the active preset and the live settings a preset covers (layout, behaviour, colour choices, effect, custom text, drawn segments) go into **two flash sectors of the clock's own** (1 MB into the flash, between the firmware and where an OTA update is staged; written alternately, so a power cut loses at most the last change). The live settings are written 5 s after the last change (at most a minute later). The rest (lights, timezone, the clock-wide settings) is ESPHome's as usual; the boot log says how full that store is. Not kept across a reboot: the **Message** text.
+- **Saved settings:** ESPHome keeps an ESP8266's saved settings in 512 bytes of flash in all (`restore_from_flash: true`), far less than this firmware's (presets alone: 16 × 148 bytes). So on the ESP8266 the presets, the schedule, the active preset, the live settings a preset covers (layout, behaviour, colour choices, effect, custom text, drawn segments) and the NTP server go into **two flash sectors of the clock's own** (1 MB into the flash, between the firmware and where an OTA update is staged; written alternately, so a power cut loses at most the last change). The live settings are written 5 s after the last change (at most a minute later). The rest (lights, timezone, the sleep window, the clock-wide settings) is ESPHome's as usual: 118 of its 128 words. Not kept across a reboot: the **Message** text. The full map, and the tool that checks the fit (CI runs it): [docs/09](../../docs/09-saved-settings.md).
 - **RAM and speed:** about 80 KB of RAM for everything, and an 80 MHz CPU without floating point. The **Free heap**, **Largest free block** and **Loop time** sensors (Diagnostics, ESP8266 only) show how it copes; watch them with the editor open and an animated effect on.
 - **No OTA rollback** as on the C3: a firmware that boots but misbehaves stays until the next upload (ESPHome's safe mode still catches boot loops).
 
@@ -152,7 +152,7 @@ What a preset saves:
 | Display brightness | if **Preset includes brightness** is on when saving |
 | Custom text | when one of its areas shows the custom text |
 
-Not in presets (clock-wide settings): Display on/off, timezone, 12-hour clock, leading zero, °C/°F, Refresh, the sync spinner, the alarm icons (status, for automations), where the countdown shows, messages, the event pop-ups, the schedule, NTP. Loading a preset sets the two *includes* switches to what it has, so Save keeps them.
+Not in presets (clock-wide settings): Display on/off, timezone, 12-hour clock, leading zero, °C/°F, Refresh, the sync spinner, the alarm icons (status, for automations), where the countdown shows, messages, the event pop-ups, the schedule, the sleep window, NTP. Loading a preset sets the two *includes* switches to what it has, so Save keeps them.
 
 **Preset name for** (seconds, 0 = off): show a preset's name on the big digits for that long when it is loaded (by hand, by Home Assistant or by the schedule).
 
@@ -193,7 +193,19 @@ Text on top of the screen for a while, not saved: on the big digits, the top rig
 
 ## Schedule
 
-Four entries, daily: at **Schedule N at**, load **Schedule N preset** (*Off* = nothing). For example *23:00 → Night* and *07:00 → Clock*. It loads the preset exactly as if picked by hand (so **Preset name for** applies). An entry follows its preset when renamed and turns off when the preset is deleted. It only runs while the time is synced, and doesn't catch up on missed times (after a reboot the clock keeps the preset it had anyway).
+Eight entries, daily: at **Schedule N at**, load **Schedule N preset**. An entry set to *Off* is empty: it does nothing. The editor lists the entries in use in time order, with **✕** to remove one (Off, time 00:00) and **Add entry** for a new one; the entry numbers are only storage slots, so their order doesn't matter (ESPHome's own page and Home Assistant list all eight). For example *21:30 → Night* and *07:00 → Clock*. It loads the preset exactly as if picked by hand (so **Preset name for** applies). An entry follows its preset when renamed and turns off when the preset is deleted. It only runs while the time is synced, and doesn't catch up on missed times (after a reboot the clock keeps the preset it had anyway). To turn the display off at night, use the [sleep window](#sleep) instead: it holds for the whole window, after a reboot too. Both work together: a dim Night preset at 21:30 by the schedule, dark from 23:00 by the sleep window.
+
+## Sleep
+
+A daily window when the display goes dark: from **Sleep at** to **Wake at** (across midnight too; equal times = no window), while **Sleep schedule** is on (off by default). What it shows is **While asleep**:
+
+- **Dark, messages show** (default): dark, except messages (from Home Assistant, the Message entities, the editor) and a running countdown.
+- **Dark:** nothing at all.
+- **Dimmed:** the normal screen, dimmed.
+
+**Brightness while asleep** (1–100 %, default 10) caps whatever shows, so a message at 03:00 doesn't light the room; a dimmer Display light stays dimmer. While asleep the hourly show is off and pop-ups (preset and timezone names, sync results) don't show. **Sleep now** and **Wake now** override the window until it next starts or ends (with the schedule off, until the other button). **Asleep** tells Home Assistant (for automations, or to wake it from one).
+
+It is worked out from the time every second, so a reboot in the window comes back asleep: at once after a restart or an update (the C3 keeps its clock through those; tested 2026-12-22), after a power cut once the time is synced (a few seconds of boot screen first). Only in Live mode; your settings aren't touched, so waking up is just drawing again. The ESP keeps running and stays reachable: why not deep sleep, and what the LEDs draw anyway, in [docs/07](../../docs/07-display-architecture.md#sleep).
 
 ## Entities (web UI `http://<ip>/` and Home Assistant)
 
@@ -208,7 +220,8 @@ Settings are saved and survive reboots, except Mode and the test controls.
 | Layout | Big digits · Date row · Milliseconds (real / simulated) · Small row · Weekday LEDs · Colon (blink/on/off) · DST icon (off / daylight saving / time synced) · PM icon · °C and °F icons · M and D icons (auto / on / off / blink) · Drawn segments · Alarm 1 icon · Alarm 2 icon |
 | Behaviour | Animation (off / fade / roll) · Animation time · Alternate big digits / date row / small row · Alternate every · Alternate for · On the hour (nothing / flash / rainbow) |
 | Colours and effects | **Effect** (below) · Effect speed · **Accent colour** light · Big digits / Top right / Bottom right / Drawn segments / Icons colour (Display + effect, Accent, Display without effect) · Icons in digit colour |
-| Schedule | Schedule 1–4 at · Schedule 1–4 preset |
+| Sleep | Sleep schedule · Sleep at · Wake at · While asleep · Brightness while asleep · Sleep now · Wake now · Asleep |
+| Schedule | Schedule 1–8 at · Schedule 1–8 preset (*Off* = empty) |
 | Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Spinner while syncing · Sync time now · Manual sync shows · Sync display for · Last time sync · Time source · Time correction · Clock drift ([time sync](#time-sync)) |
 | Test | Test pattern · Find LED chain / index / next / prev / lit |
 | Diagnostics | Uptime · Wi-Fi signal · Reset reason · IP address · Shown temperature · Restart |
@@ -310,7 +323,8 @@ The steps:
 
 - **LED chains:** joined in pairs by one jumper each, so two hardware LED outputs drive all 4, with no LED driver code of ours: chain A = R6 → Mon DOUT jumper → R1 (68 LEDs; C3 GPIO10, ESP8266 GPIO3); chain B = R2 → 8B DOUT jumper → R11 (45 LEDs; C3 GPIO5, ESP8266 GPIO2). C3: chain A on `i2s_clockless_led_strip` (I2S + DMA), chain B on `esp32_rmt_led_strip` (`rmt_symbols: 96`); both on RMT with small buffers flickered under Wi-Fi load ([docs/08](../../docs/08-led-flicker.md)). ESP8266: `neopixelbus` (DMA, UART1). The engine only sees two ESPHome addressable lights, `strip_a` and `strip_b`, from the board file. Wiring: [docs/06](../../docs/06-led-conversion.md).
 - **Display loop** (20 ms `interval`): the layers draw into a *canvas* that records, per LED, what lit it (a *paint*: an area, an icon, the drawing, an overlay) → `Animator::roll()` redraws changing digits half-moved → `colourise()` turns each paint into a colour (area colour mode, effect at the LED's x, y) → `Animator::fade()` ramps digit LEDs in and out → `show()` copies the two frames to the strips; `face_string()` answers the editor's `GET /face`, only while an editor asks. Test patterns draw straight into the frames. Architecture and compatibility rules: [docs/07](../../docs/07-display-architecture.md).
-- **Presets:** `PresetStore` in `ledclock.h`. A preset is a 148-byte struct (`PresetData`); new settings go into its spare bytes, where 0 keeps the old meaning, so saved presets survive firmware updates. ESP32: saved with ESPHome's preferences API, one entry per slot. ESP8266: all slots, the schedule and the live settings in one image, in two flash sectors of our own (`FlashPair`). The Preset and schedule selects get their options at runtime from the saved names.
+- **Presets:** `PresetStore` in `ledclock.h`. A preset is a 148-byte struct (`PresetData`); new settings go into its spare bytes, where 0 keeps the old meaning, so saved presets survive firmware updates. ESP32: saved with ESPHome's preferences API, one entry per slot. ESP8266: all slots, the schedule, the live settings and the NTP server in one image, in two flash sectors of our own (`FlashPair`). What is stored where: [docs/09](../../docs/09-saved-settings.md).
+- **Sleep:** `SleepWindow` in `ledclock.h`, ticked every second; the 20 ms loop clears the canvas (or keeps only messages) and caps the brightness while asleep ([docs/07](../../docs/07-display-architecture.md#sleep)). The Preset and schedule selects get their options at runtime from the saved names.
 - **Text:** a best-effort 7-segment font (`glyph()`): digits, letters (some only in one case: `b d n r t`), `- _ = ' " ? ° ( ) /`; `.` shows as a low bar. Fields: big digits 4 characters, date row 3, small row 2; longer text scrolls.
 - **Brightness:** limited by `power_estimation` (900 + 500 mA), not by a colour cap (a `color_correct` cap is applied before gamma and ends up far too dim).
 - **Our unit:** two LEDs are missing (the temperature "1"), set with `temp_hundreds_removed: "2"` and `chain_b_leds: "43"` in its board file; `show_skipping()` leaves them out. Its board file also holds GPIO6/GPIO7 low as spare pins (they carried minutes/temperature data in an earlier wiring).

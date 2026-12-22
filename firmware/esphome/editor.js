@@ -41,8 +41,11 @@ const ID = {
   tz: 'select/Timezone', tzMsg: 'number/Timezone name for', h12: 'switch/12-hour clock',
   leadingZero: 'switch/Leading zero', unit: 'select/Temperature unit', mode: 'select/Mode',
   refresh: 'select/Refresh',
+  sleepOn: 'switch/Sleep schedule', sleepAt: 'time/Sleep at', wakeAt: 'time/Wake at',
+  sleepShow: 'select/While asleep', sleepLevel: 'number/Brightness while asleep',
+  sleepNow: 'button/Sleep now', wakeNow: 'button/Wake now', asleep: 'binary_sensor/Asleep',
 };
-const SCHEDULE = [1, 2, 3, 4].map((n) => ({ at: `time/Schedule ${n} at`, preset: `select/Schedule ${n} preset` }));
+const SCHEDULE = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ at: `time/Schedule ${n} at`, preset: `select/Schedule ${n} preset` }));
 const ALL_IDS = [...Object.values(ID), ...SCHEDULE.flatMap((s) => [s.at, s.preset])].filter((id) => !id.startsWith('button/'));
 // Selects whose options the clock changes at runtime (the preset list)
 const DYNAMIC = [ID.preset, ...SCHEDULE.map((s) => s.preset)];
@@ -489,6 +492,56 @@ function syncInfo() {
   return p;
 }
 
+// Schedule: the entries in use (preset not Off), in time order, then any opened with "Add entry"
+// (at the end until they get a preset). Entry numbers are only storage slots (the clock checks all
+// of them every minute), so they aren't shown. Remove = preset Off and time 00:00: an empty slot,
+// tidy in Home Assistant too. Rows aren't reordered while one of them has the focus.
+function scheduleRows() {
+  const opened = [];
+  const used = (k) => (val(SCHEDULE[k].preset) ?? 'Off') !== 'Off';
+  const remove = (k) => {
+    const i = opened.indexOf(k);
+    if (i >= 0) opened.splice(i, 1);
+    post(SCHEDULE[k].preset, 'set', { option: 'Off' });
+    post(SCHEDULE[k].at, 'set', { value: '00:00:00' });
+    dirty = true;
+  };
+  const rows = SCHEDULE.map((s, k) => h('div', { class: 'sched-row' },
+    timeCtl(s.at, null), selectCtl(s.preset, null),
+    h('button', { class: 'quiet', title: 'Remove this entry', onclick: () => remove(k) }, '✕')));
+  const list = h('div', { class: 'sched' });
+  const empty = h('p', { class: 'note' }, 'No entries. To turn the display off at night, use Sleep above.');
+  const add = h('button', {
+    onclick: () => {
+      const k = SCHEDULE.findIndex((_, i) => !used(i) && !opened.includes(i));
+      if (k >= 0) { opened.push(k); dirty = true; }
+    },
+  }, 'Add entry');
+  let order = null;
+  views.push(() => {
+    const inUse = SCHEDULE.map((_, k) => k).filter(used)
+      .sort((a, b) => String(val(SCHEDULE[a].at) ?? '').localeCompare(String(val(SCHEDULE[b].at) ?? '')));
+    const shown = [...inUse, ...opened.filter((k) => !used(k))];
+    const key = shown.join(',');
+    if (key !== order && !list.contains(document.activeElement)) {
+      order = key;
+      list.replaceChildren(...shown.map((k) => rows[k]));
+    }
+    empty.style.display = shown.length ? 'none' : '';
+    add.style.display = shown.length < SCHEDULE.length ? '' : 'none';
+  });
+  return [list, empty, h('div', { class: 'actions' }, add)];
+}
+
+function sleepInfo() {
+  const p = h('p', { class: 'note' });
+  views.push(() => {
+    const now = st(ID.asleep) === 'ON' ? 'Asleep now.' : 'Awake now.';
+    p.textContent = `${now} Dark, messages show: only messages and a running countdown, at most at Brightness while asleep. Pop-ups and the hourly show stay off while asleep. Sleep now / Wake now last until the window next starts or ends.`;
+  });
+  return p;
+}
+
 function build() {
   const svg = el('svg', { viewBox: '0 0 600 200', class: 'face', role: 'img', 'aria-label': 'What the clock shows now' });
   face = new Face(svg, pick);
@@ -570,9 +623,15 @@ function build() {
           h('button', { class: 'primary', onclick: () => post(ID.msgShow, 'press') }, 'Show message'),
           h('button', { onclick: () => post(ID.msgClear, 'press') }, 'Clear messages')),
         h('p', { class: 'note' }, 'For 0 s = until cleared. The Icons area takes icon names: AL1 AL2 PM C F DST M D COLON MON … SUN. From Home Assistant: esphome.<node>_show_text (message, area: big / top / bottom / face / icons, seconds, color: "" / accent / #rrggbb / red …, blink) and esphome.<node>_clear_messages; <node> = the node name with _ for - (ledclock, ledclock_2).')),
-      card('Schedule', 'every day, loads a preset at a time',
-        h('div', { class: 'sched' }, ...SCHEDULE.map((s, k) => h('div', { class: 'sched-row' },
-          h('span', {}, `${k + 1}`), timeCtl(s.at, null), selectCtl(s.preset, null))))),
+      card('Sleep', 'every day, the display goes dark for a while; clock-wide, not in presets',
+        h('div', { class: 'grid' },
+          switchCtl(ID.sleepOn, 'Sleep schedule'), timeCtl(ID.sleepAt, 'Sleep at'), timeCtl(ID.wakeAt, 'Wake at'),
+          selectCtl(ID.sleepShow, 'While asleep'), numberCtl(ID.sleepLevel, 'Brightness while asleep')),
+        h('div', { class: 'actions' },
+          h('button', { onclick: () => post(ID.sleepNow, 'press'), title: 'Until the window next starts or ends' }, 'Sleep now'),
+          h('button', { onclick: () => post(ID.wakeNow, 'press'), title: 'Until the window next starts or ends' }, 'Wake now')),
+        sleepInfo()),
+      card('Schedule', 'every day, loads a preset at a time', ...scheduleRows()),
       card('Clock', 'clock-wide, not in presets',
         h('div', { class: 'grid' },
           selectCtl(ID.tz, 'Timezone'), numberCtl(ID.tzMsg, 'Show its name for'), numberCtl(ID.presetMsg, 'Show preset name for'),
@@ -655,11 +714,10 @@ const STYLE = `
 #lc-editor .seg button{border:0;border-radius:0;padding:5px 10px;font-size:13px}
 #lc-editor .seg button.on{background:var(--accent);color:#fff}
 #lc-editor .sched{display:grid;gap:8px}
-#lc-editor .sched-row{display:grid;grid-template-columns:24px 130px 1fr;gap:8px;align-items:center}
-#lc-editor .sched-row span{color:var(--muted)}
+#lc-editor .sched-row{display:grid;grid-template-columns:130px 1fr auto;gap:8px;align-items:center}
 #lc-toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#323232;color:#fff;padding:10px 16px;border-radius:8px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw}
 #lc-toast.show{opacity:1}
-@media (max-width:520px){#lc-editor .row>span:first-child{flex-basis:96px}#lc-editor .sched-row{grid-template-columns:20px 110px 1fr}}
+@media (max-width:520px){#lc-editor .row>span:first-child{flex-basis:96px}#lc-editor .sched-row{grid-template-columns:110px 1fr auto}}
 `;
 
 function route() {
