@@ -421,6 +421,7 @@ struct Canvas {
   uint8_t slot_paint[N_SLOTS];
   uint8_t still;             // bit per field: content that must not animate (scrolling, blinking, milliseconds)
   uint8_t fast;              // bit per chain (1 = A, 2 = B): moves quickly, send every change even when Calm
+  uint8_t alt;               // bit per field: showing its alternate view now
   void clear() {
     memset(this->a, 0, sizeof(this->a));
     memset(this->b, 0, sizeof(this->b));
@@ -428,6 +429,7 @@ struct Canvas {
     memset(this->slot_paint, 0, sizeof(this->slot_paint));
     this->still = 0;
     this->fast = 0;
+    this->alt = 0;
   }
   uint8_t &led(int k) { return k < NA ? this->a[k] : this->b[k - NA]; }  // 0..112: chain A, then B
 };
@@ -585,7 +587,7 @@ enum SmallContent {
 enum ColonMode { COLON_BLINK, COLON_ON, COLON_OFF };
 enum DstIcon { DSTICON_OFF, DSTICON_DST, DSTICON_SYNCED };
 enum IconMode { IM_AUTO, IM_ON, IM_OFF, IM_BLINK };            // PM, °C/°F and M/D icons
-enum AreaColour { AC_EFFECT, AC_ACCENT, AC_PLAIN };            // Display colour + effect / Accent / Display colour
+enum AreaColour { AC_EFFECT, AC_ACCENT, AC_PLAIN, AC_ACCENT2 };  // Display colour + effect / Accent / Display colour / Accent 2
 enum CountdownArea { CDA_BIG, CDA_SMALL, CDA_DATE };           // the "Countdown shows on" select
 enum Animation { ANIM_OFF, ANIM_FADE, ANIM_ROLL };
 enum Hourly { HOURLY_OFF, HOURLY_FLASH, HOURLY_RAINBOW };
@@ -805,6 +807,9 @@ inline void render_live(Canvas &cv, const Settings &s, const Status &st, bool sy
   const int big = alt && s.alt_big != ALT_SAME ? s.alt_big - 1 : s.big;
   const int date = alt && s.alt_date != ALT_SAME ? s.alt_date - 1 : s.date;
   const int small = alt && s.alt_small != ALT_SAME ? s.alt_small - 1 : s.small;
+  if (alt)
+    cv.alt = (s.alt_big != ALT_SAME ? 1 << F_BIG : 0) | (s.alt_date != ALT_SAME ? 1 << F_DATE : 0) |
+             (s.alt_small != ALT_SAME ? 1 << F_SMALL : 0);
   // Custom text shown by the alternate view scrolls from its start each time
   const uint32_t big_text_age = alt && s.alt_big != ALT_SAME ? alt_age : st.text_age;
   const uint32_t date_text_age = alt && s.alt_date != ALT_SAME ? alt_age : st.text_age;
@@ -1059,7 +1064,7 @@ inline void put_drawing(Canvas &cv, const Drawing &d) {
 // priority wins, the newest among equals. The countdown is drawn just below them, on its area.
 
 enum OverlayArea : uint8_t { OA_BIG, OA_SMALL, OA_DATE, OA_FACE, OA_ICONS };  // = the "Message area" select
-enum OverlayColour : uint8_t { OC_AREA, OC_ACCENT, OC_RGB };
+enum OverlayColour : uint8_t { OC_AREA, OC_ACCENT, OC_RGB, OC_ACCENT2 };
 enum OverlaySource : uint8_t { OS_MESSAGE, OS_EVENT };
 constexpr int N_OVERLAYS = 6;  // one message per area (5) + a pop-up
 constexpr int PRIORITY_MESSAGE = 20, PRIORITY_EVENT = 30;
@@ -1210,15 +1215,17 @@ inline Overlays &overlays() {
   return o;
 }
 
-/// "#ff8000", "ff8000", "accent" or "" (the area's colour) -> an overlay colour.
+/// "#ff8000", "ff8000", "accent", "accent2" or "" (the area's colour) -> an overlay colour.
 inline uint8_t parse_colour(const std::string &s, Color *rgb) {
   std::string c = s;
   for (auto &ch : c)
     ch = (char) tolower(ch);
   if (c.empty() || c == "area" || c == "normal")
     return OC_AREA;
-  if (c == "accent")
+  if (c == "accent" || c == "accent1" || c == "accent 1")
     return OC_ACCENT;
+  if (c == "accent2" || c == "accent 2")
+    return OC_ACCENT2;
   if (!c.empty() && c[0] == '#')
     c = c.substr(1);
   if (c.size() == 6 && c.find_first_not_of("0123456789abcdef") == std::string::npos) {
@@ -1254,6 +1261,7 @@ struct Look {
   int speed{5};             // 1..10
   Color main;               // Display light: colour x brightness
   Color accent;             // Accent light colour, at the Display brightness
+  Color accent2;            // Accent colour 2 light, the same way
   uint8_t level{255};       // Display brightness (0 = off)
   uint8_t icon_colour{AC_EFFECT};
   uint32_t icon_digits{0};  // bit per ICONS entry: takes its home area's colour instead
@@ -1359,10 +1367,12 @@ inline Color paint_colour(const Look &L, uint8_t paint, float x, float y, int k,
     const Overlay &o = overlays().slot(paint - P_OVERLAY);
     if (o.colour == OC_RGB)
       return scaled(o.rgb, L.level / 255.0f);
-    mode = o.colour == OC_ACCENT ? AC_ACCENT : AC_EFFECT;
+    mode = o.colour == OC_ACCENT ? AC_ACCENT : o.colour == OC_ACCENT2 ? AC_ACCENT2 : AC_EFFECT;
   }
   if (mode == AC_ACCENT)
     return L.accent;
+  if (mode == AC_ACCENT2)
+    return L.accent2;
   if (mode == AC_PLAIN)
     return L.main;
   return effect_colour(L, x, y, k, digit, now);
@@ -1722,7 +1732,12 @@ constexpr int N_SCHEDULE = 8;        // schedule entries ("Off" = an empty one)
 constexpr int N_SCHEDULE_META = 4;   // of those, kept in Meta (entries 1-4: its size is stored, keep it)
 constexpr int NTP_LEN = 63;          // bytes = max_length of "NTP server"
 constexpr uint8_t PRESET_FORMAT = 2;
-enum PresetFlag : uint8_t { PF_LOOK = 1, PF_BRIGHTNESS = 2, PF_TEXT = 4 };
+// PF_ACCENT2: `accent2` holds a colour (presets saved before it existed have 0 there and leave
+// Accent colour 2 alone). Set with PF_LOOK.
+enum PresetFlag : uint8_t { PF_LOOK = 1, PF_BRIGHTNESS = 2, PF_TEXT = 4, PF_ACCENT2 = 8 };
+// PresetData.look_bits. LB_ALT_DISPLAY: areas showing their alternate view take the Display
+// colour + effect ("Area colour in alternate view" off).
+enum LookBit : uint8_t { LB_ALT_DISPLAY = 1 };
 static const char *const CUSTOM = "Custom";
 static const char *const OFF_OPTION = "Off";  // schedule entry that loads nothing
 
@@ -1756,7 +1771,9 @@ struct PresetData {
   uint8_t draw[DRAW_BYTES];          // always: drawn segments (Drawing)
   uint8_t icon_digits[3];            // PF_LOOK: icons in their area's colour, bit per ICONS entry (icon_mask)
   uint8_t ms_style;                  // always: Millis
-  uint8_t spare[11];
+  uint8_t accent2[3];                // PF_LOOK + PF_ACCENT2: Accent colour 2
+  uint8_t look_bits;                 // PF_LOOK: LB_* (0 = as before it existed)
+  uint8_t spare[7];
 };
 static_assert(sizeof(PresetData) == 148, "PresetData is stored in flash: add fields only through `spare`");
 
@@ -1828,9 +1845,9 @@ struct Controls {
   esphome::select::Select *anim{}, *alt_big{}, *alt_date{}, *alt_small{}, *hourly{};
   esphome::select::Select *big_colour{}, *date_colour{}, *small_colour{}, *draw_colour{};
   esphome::select::Select *pm_icon{}, *unit_icons{}, *md_icons{}, *icon_colour{}, *ms_style{};
-  esphome::switch_::Switch *weekday{}, *with_look{}, *with_brightness{};
+  esphome::switch_::Switch *weekday{}, *with_look{}, *with_brightness{}, *alt_colour{};
   esphome::number::Number *speed{}, *anim_ms{}, *alt_every{}, *alt_for{};
-  esphome::light::LightState *display{}, *accent{};
+  esphome::light::LightState *display{}, *accent{}, *accent2{};
   esphome::text::Text *text{}, *name{}, *draw{}, *icon_digits{};
   esphome::text::Text *ntp{};  // the NTP server: kept by PresetStore on the ESP8266 (no room in ESPHome's store)
   esphome::text_sensor::TextSensor *status{};
@@ -1874,6 +1891,7 @@ inline PresetData capture() {
   p.area_colours = (uint8_t) (index_of(c.big_colour) | index_of(c.date_colour) << 2 | index_of(c.small_colour) << 4 |
                               (index_of(c.draw_colour) ^ 1) << 6);
   p.icon_modes = (uint8_t) (index_of(c.pm_icon) | index_of(c.unit_icons) << 2 | index_of(c.md_icons) << 4);
+  p.look_bits = c.alt_colour->state ? 0 : LB_ALT_DISPLAY;
   memcpy(p.draw, Drawing::from_hex(c.draw->state).bits, DRAW_BYTES);
   const uint32_t icons = icon_mask(c.icon_digits->state);
   for (int b = 0; b < 3; b++)
@@ -1890,6 +1908,10 @@ inline PresetData capture() {
   p.accent[0] = to_u8(av.get_red());
   p.accent[1] = to_u8(av.get_green());
   p.accent[2] = to_u8(av.get_blue());
+  const auto &a2 = c.accent2->remote_values;
+  p.accent2[0] = to_u8(a2.get_red());
+  p.accent2[1] = to_u8(a2.get_green());
+  p.accent2[2] = to_u8(a2.get_blue());
   copy_name(p.text, sizeof(p.text), c.text->state);
   normalise(p);
   return p;
@@ -1908,7 +1930,10 @@ inline bool matches(const PresetData &p, const PresetData &live) {
   if ((p.flags & PF_LOOK) &&
       (p.effect != live.effect || p.speed != live.speed || p.icon_colour != live.icon_colour ||
        memcmp(p.main, live.main, 3) != 0 || p.main_cb != live.main_cb || memcmp(p.accent, live.accent, 3) != 0 ||
-       p.area_colours != live.area_colours || memcmp(p.icon_digits, live.icon_digits, 3) != 0))
+       p.area_colours != live.area_colours || memcmp(p.icon_digits, live.icon_digits, 3) != 0 ||
+       p.look_bits != live.look_bits))
+    return false;
+  if ((p.flags & PF_LOOK) && (p.flags & PF_ACCENT2) && memcmp(p.accent2, live.accent2, 3) != 0)
     return false;
   if ((p.flags & PF_BRIGHTNESS) && p.brightness != live.brightness)
     return false;
@@ -1948,14 +1973,18 @@ inline void apply(const PresetData &p, bool live = false) {
     c.date_colour->make_call().set_index((p.area_colours >> 2) & 3).perform();
     c.small_colour->make_call().set_index((p.area_colours >> 4) & 3).perform();
     c.draw_colour->make_call().set_index(((p.area_colours >> 6) & 3) ^ 1).perform();
+    (p.look_bits & LB_ALT_DISPLAY) ? c.alt_colour->turn_off() : c.alt_colour->turn_on();
     c.effect->make_call().set_index(p.effect).perform();
     c.speed->make_call().set_value(p.speed).perform();
-    c.icon_colour->make_call().set_index(std::min<uint8_t>(p.icon_colour, AC_PLAIN)).perform();
+    c.icon_colour->make_call().set_index(std::min<uint8_t>(p.icon_colour, AC_ACCENT2)).perform();
     c.icon_digits->make_call()
         .set_value(icon_names(p.icon_digits[0] | p.icon_digits[1] << 8 | (uint32_t) p.icon_digits[2] << 16))
         .perform();
     if (!live)
       c.accent->make_call().set_rgb(p.accent[0] / 255.0f, p.accent[1] / 255.0f, p.accent[2] / 255.0f).perform();
+    // Also from the live settings: on the ESP8266 ESPHome doesn't keep this light (no room), they do
+    if (p.flags & PF_ACCENT2)
+      c.accent2->make_call().set_rgb(p.accent2[0] / 255.0f, p.accent2[1] / 255.0f, p.accent2[2] / 255.0f).perform();
   }
   if (p.flags & PF_TEXT)
     c.text->make_call().set_value(p.text).perform();
@@ -1979,10 +2008,11 @@ inline void apply(const PresetData &p, bool live = false) {
 
 #ifdef USE_ESP8266
 /// The live settings as stored on the ESP8266: what a preset with colours and text holds, minus
-/// the two lights (ESPHome restores those; leaving them out spares the flash on every dimming).
+/// the Display and Accent lights (ESPHome restores those; leaving them out spares the flash on
+/// every dimming). Accent colour 2 stays in: ESPHome doesn't keep it there (docs/09).
 inline PresetData live_record() {
   PresetData p = capture();
-  p.flags = PF_LOOK | PF_TEXT;
+  p.flags = PF_LOOK | PF_TEXT | PF_ACCENT2;
   memset(p.main, 0, sizeof(p.main));
   memset(p.accent, 0, sizeof(p.accent));
   p.main_cb = p.brightness = 0;
@@ -2259,7 +2289,7 @@ class PresetStore {
     const Controls &c = controls();
     PresetData p = capture();
     copy_name(p.name, sizeof(p.name), name);
-    p.flags = (c.with_look->state ? PF_LOOK : 0) | (c.with_brightness->state ? PF_BRIGHTNESS : 0) |
+    p.flags = (c.with_look->state ? PF_LOOK | PF_ACCENT2 : 0) | (c.with_brightness->state ? PF_BRIGHTNESS : 0) |
               (shows_text(p) ? PF_TEXT : 0);
     const bool existed = this->used(slot);
     this->set_active_(slot);  // before write_(): its sync() stores both
