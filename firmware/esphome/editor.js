@@ -31,6 +31,9 @@ const ID = {
   display: 'light/Display', effect: 'select/Effect', speed: 'number/Effect speed',
   accent: 'light/Accent colour', iconColour: 'select/Icons colour', iconDigits: 'text/Icons in digit colour',
   msStyle: 'select/Milliseconds', spinner: 'switch/Spinner while syncing',
+  syncNow: 'button/Sync time now', syncShow: 'select/Manual sync shows', syncFor: 'number/Sync display for',
+  lastSync: 'text_sensor/Last time sync', correction: 'sensor/Time correction', drift: 'sensor/Clock drift',
+  source: 'text_sensor/Time source',
   bigColour: 'select/Big digits colour', smallColour: 'select/Top right colour', dateColour: 'select/Bottom right colour',
   msg: 'text/Message', msgArea: 'select/Message area', msgFor: 'number/Message for', msgStyle: 'select/Message style',
   msgShow: 'button/Show message', msgClear: 'button/Clear messages',
@@ -469,6 +472,23 @@ function pick(group, area) {
   focusControl({ big: ID.big, small: ID.small, date: ID.date, icons: ID.weekday }[area]);
 }
 
+// What the last NTP sync did (diagnostic entities; NaN = not known yet)
+function syncInfo() {
+  const p = h('p', { class: 'note' });
+  const num = (id) => { const v = Number(val(id)); return val(id) === null || val(id) === undefined || Number.isNaN(v) ? null : v; };
+  views.push(() => {
+    const at = st(ID.lastSync), src = st(ID.source), c = num(ID.correction), d = num(ID.drift);
+    if (!at) { p.textContent = 'Not synced since boot yet.'; return; }
+    const parts = [`Last sync ${at}${src ? ` from ${src}` : ''}.`];
+    parts.push(c === null ? 'It set the clock from scratch (first sync since boot).'
+      : `It moved the clock ${c >= 0 ? 'forward' : 'back'} ${Math.abs(c).toFixed(1)} ms.`);
+    if (d !== null) parts.push(`Average drift since boot: ${d.toFixed(1)} ppm (${(Math.abs(d) * 0.0864).toFixed(2)} s a day ${d < 0 ? 'slow' : 'fast'}).`);
+    parts.push('It syncs on its own every 15 minutes; only Sync time now shows on the face.');
+    p.textContent = parts.join(' ');
+  });
+  return p;
+}
+
 function build() {
   const svg = el('svg', { viewBox: '0 0 600 200', class: 'face', role: 'img', 'aria-label': 'What the clock shows now' });
   face = new Face(svg, pick);
@@ -558,7 +578,13 @@ function build() {
           selectCtl(ID.tz, 'Timezone'), numberCtl(ID.tzMsg, 'Show its name for'), numberCtl(ID.presetMsg, 'Show preset name for'),
           switchCtl(ID.h12, '12-hour clock'), switchCtl(ID.leadingZero, 'Leading zero'), selectCtl(ID.unit, 'Temperature unit'),
           selectCtl(ID.cdArea, 'Countdown shows on'), selectCtl(ID.refresh, 'Refresh'),
-          switchCtl(ID.spinner, 'Spinner top right until the time is synced'))),
+          switchCtl(ID.spinner, 'Spinner top right until the time is synced')),
+        h('h3', {}, 'Time sync'),
+        h('div', { class: 'grid' },
+          selectCtl(ID.syncShow, 'Manual sync shows'), numberCtl(ID.syncFor, 'For at least')),
+        h('div', { class: 'actions' },
+          h('button', { onclick: () => post(ID.syncNow, 'press'), title: 'Ask the NTP server now (shows on the face as set above)' }, 'Sync time now')),
+        syncInfo()),
       h('p', { class: 'foot' }, 'Changes apply to the clock at once. A preset only changes when you Save. Home Assistant sees new or renamed presets after it reconnects.')),
     h('div', { id: 'lc-toast' }));
   document.body.appendChild(editor);

@@ -70,6 +70,14 @@ On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` (ou
   - **Find LED:** one LED by chain + index; "Find LED lit" names it, e.g. `A #40 = R1 #4`.
 - **Off.**
 
+## Time sync
+
+The clock syncs with NTP on its own every 15 minutes (ESPHome's `sntp`, three servers: the first one, or the **NTP server** entity if set, then the others as fallbacks). Automatic syncs never show on the face.
+
+- **Sync time now** (Clock group, and the editor's Clock card) asks the server at once. **Manual sync shows** what it looks like: *Syncing screen* (as at boot: `--:--`, `ntp`, the spinner), *Spinner* (only the spinner on the top right; the time stays), or *Nothing*. It shows for at least **Sync display for** seconds (default 3) and until the sync arrives; with no answer in 30 s, `FAIL` on the big digits for 3 s. Handy for testing what boot looks like without rebooting.
+- **What a sync did**, as diagnostic entities (and a line in the editor): **Last time sync**; **Time source**, the server that answered and its address (pool names resolve to a different server now and then); **Time correction**, how far the last sync moved the clock in ms (> 0: it was behind; unknown after the first sync since boot, which sets the clock from scratch); **Clock drift**, how fast or slow the clock runs between syncs, in ppm, averaged since the first sync (known after 10 minutes, steadier the longer it runs; 11.6 ppm = 1 s a day). ESP-IDF doesn't report the correction: the clock measures it (between syncs, system time = uptime timer + a fixed offset; a sync changes the offset by exactly the correction).
+- ESP-IDF's default is **one** NTP server: the YAML raises `CONFIG_LWIP_SNTP_MAX_SERVERS` to 3, or the second and third servers would be silently ignored.
+
 ## Editor page
 
 **`http://<ip>/#editor`**, or the **✎ Editor** button at the bottom right of the normal web UI. Served by the clock itself: `editor.js` is added to ESPHome's own web UI page with `web_server: js_include`. The only addition to the clock's web server is `GET /face`, for the live preview. The normal UI still loads ESPHome's interface from the internet as before; the editor itself only needs the clock.
@@ -158,7 +166,7 @@ Settings are saved and survive reboots, except Mode and the test controls.
 | Behaviour | Animation (off / fade / roll) · Animation time · Alternate big digits / date row / small row · Alternate every · Alternate for · On the hour (nothing / flash / rainbow) |
 | Colours and effects | **Effect** (below) · Effect speed · **Accent colour** light · Big digits / Top right / Bottom right / Drawn segments / Icons colour (Display + effect, Accent, Display without effect) · Icons in digit colour |
 | Schedule | Schedule 1–4 at · Schedule 1–4 preset |
-| Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Spinner while syncing · Sync time now · Last time sync |
+| Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Spinner while syncing · Sync time now · Manual sync shows · Sync display for · Last time sync · Time source · Time correction · Clock drift ([time sync](#time-sync)) |
 | Test | Test pattern · Find LED chain / index / next / prev / lit |
 | Diagnostics | Uptime · Wi-Fi signal · Reset reason · IP address · Shown temperature · Restart |
 
@@ -265,4 +273,4 @@ The steps:
 - **Presets, later:** schedule entries per weekday; per-row colours; a preset playlist (cycle through presets, like WLED's).
 - **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. Light sensor → `adc` → auto-brightness. IR receiver → `remote_receiver` (the C3's RMT RX channels are separate from TX). Buttons → `binary_sensor` (switch screens). Buzzer → `rtttl` alarms.
 - PM icon as a "Wi-Fi lost" warning.
-- Time: with no network, expect ~1–3 s/day drift; DST keeps working offline once synced. Milliseconds are a show-off: NTP is only good to ±10–50 ms.
+- Time: with no network, expect ~1–3 s/day drift (**Clock drift** measures yours); DST keeps working offline once synced. Milliseconds are a show-off: NTP is only good to ±10–50 ms.

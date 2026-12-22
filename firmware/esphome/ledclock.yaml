@@ -108,6 +108,9 @@ esp32:
   variant: esp32c3
   framework:
     type: esp-idf
+    sdkconfig_options:
+      # ESP-IDF's default is 1: the second and third NTP servers below were silently ignored.
+      CONFIG_LWIP_SNTP_MAX_SERVERS: "3"
 
 logger:
   hardware_uart: USB_SERIAL_JTAG
@@ -202,8 +205,21 @@ time:
   - platform: sntp
     id: sntp_time
     timezone: Europe/Madrid   # boot default; the Timezone select takes over at boot
+    # Every sync: automatic (every 15 min, the default update_interval) or "Sync time now".
+    # What it did goes to the diagnostic entities (ledclock::SyncWatch measures the correction).
     on_time_sync:
-      - lambda: 'id(ts_last_sync).publish_state(id(sntp_time).now().strftime("%Y-%m-%d %H:%M:%S"));'
+      - lambda: |-
+          auto &w = ledclock::sync_watch();
+          w.on_sync();
+          id(ts_last_sync).publish_state(id(sntp_time).now().strftime("%Y-%m-%d %H:%M:%S"));
+          id(s_time_correction).publish_state(w.correction_ms());
+          id(s_clock_drift).publish_state(w.drift_ppm());
+          id(ts_time_source).publish_state(ledclock::ntp_source());
+          if (w.first())
+            ESP_LOGI("ntp", "Clock set (sync 1) from %s", ledclock::ntp_source().c_str());
+          else
+            ESP_LOGI("ntp", "Sync %u from %s: corrected %+.1f ms, drift %.1f ppm", (unsigned) w.syncs(),
+                     ledclock::ntp_source().c_str(), w.correction_ms(), w.drift_ppm());
     # The "NTP server" text entity can replace the first one at runtime (the others stay as fallbacks).
     servers:
       - 0.es.pool.ntp.org
@@ -789,6 +805,19 @@ select:
             ledclock::overlays().show(ledclock::OA_BIG, ledclock::OS_EVENT, ledclock::PRIORITY_EVENT, name,
                                       (uint32_t) id(n_tz_msg).state);
     web_server: {sorting_group_id: grp_clock, sorting_weight: 1}
+  # What "Sync time now" shows until the sync comes (at least "Sync display for"; gives up
+  # after 30 s with FAIL). Syncing screen = as at boot: --:--, "ntp", the spinner. Automatic
+  # syncs (every 15 min) never show. Order = ledclock::ManualSyncShows.
+  - platform: template
+    id: sel_sync_show
+    name: Manual sync shows
+    icon: mdi:clock-alert-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["Syncing screen", "Spinner", "Nothing"]
+    initial_option: "Syncing screen"
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 6.1}
   - platform: template
     id: sel_unit
     name: Temperature unit
@@ -1008,6 +1037,20 @@ number:
     initial_value: 0
     web_server: {sorting_group_id: grp_presets, sorting_weight: 7.5}
   - platform: template
+    id: n_sync_min
+    name: Sync display for
+    icon: mdi:timer-outline
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: s
+    mode: box
+    min_value: 0              # at least this long, even if the sync is quicker
+    max_value: 30
+    step: 1
+    initial_value: 3
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 6.2}
+  - platform: template
     id: n_index
     name: Find LED index
     entity_category: config
@@ -1111,7 +1154,10 @@ button:
     icon: mdi:clock-check
     entity_category: config
     on_press:
-      - lambda: 'ESP_LOGI("ntp", "Resync with %s", ledclock::apply_ntp_server(id(txt_ntp).state));'
+      - lambda: |-
+          if (id(sel_sync_show).active_index().value_or(0) != ledclock::MSS_NOTHING)
+            ledclock::sync_watch().start_manual(millis(), (uint32_t) id(n_sync_min).state * 1000);
+          ESP_LOGI("ntp", "Resync with %s", ledclock::apply_ntp_server(id(txt_ntp).state));
     web_server: {sorting_group_id: grp_clock, sorting_weight: 6}
   - platform: restart
     name: Restart
@@ -1138,6 +1184,13 @@ text_sensor:
     entity_category: diagnostic
     update_interval: never
     web_server: {sorting_group_id: grp_clock, sorting_weight: 7}
+  - platform: template
+    id: ts_time_source
+    name: Time source
+    icon: mdi:server-network
+    entity_category: diagnostic
+    update_interval: never
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 8}
   - platform: template
     id: ts_countdown
     name: Countdown state
@@ -1167,6 +1220,28 @@ sensor:
     name: Wi-Fi signal
     update_interval: 30s
     web_server: {sorting_group_id: grp_diag, sorting_weight: 2}
+  # What the last sync did: how far it moved the clock (> 0: the clock was behind; unknown after
+  # the first sync since boot, which set it from scratch), and the clock's drift averaged since
+  # that first sync (< 0: runs slow; 11.6 ppm = 1 s a day; known after 10 min, steadier the
+  # longer it runs). NTP itself is good to ~10 ms.
+  - platform: template
+    id: s_time_correction
+    name: Time correction
+    icon: mdi:clock-fast
+    unit_of_measurement: ms
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 8.5}
+  - platform: template
+    id: s_clock_drift
+    name: Clock drift
+    icon: mdi:sine-wave
+    unit_of_measurement: ppm
+    accuracy_decimals: 1
+    entity_category: diagnostic
+    update_interval: never
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 9}
   # What the clock shows as temperature (from set_temperature; unknown after 30 min without one).
   - platform: template
     name: Shown temperature
@@ -1216,6 +1291,14 @@ interval:
           if (id(ts_countdown).state != cd.name())
             id(ts_countdown).publish_state(cd.name());
 
+          // A manual sync ("Sync time now") on show: in Live, the boot screen (as if not synced)
+          // or only the spinner, until the sync comes; FAIL if it doesn't within 30 s.
+          bool sync_failed;
+          const bool manual_sync = sync_watch().manual(now, &sync_failed);
+          const int sync_show = id(sel_sync_show).active_index().value_or(MSS_SCREEN);
+          if (sync_failed)
+            overlays().show(OA_BIG, OS_EVENT, PRIORITY_EVENT, "FAIL", 3);
+
           // Display light: colour x brightness, and brightness alone (0 when off)
           float r, g, bl;
           id(display_light).current_values_as_rgb(&r, &g, &bl);
@@ -1260,7 +1343,8 @@ interval:
             st.value = id(g_value);
             st.text_age = now - id(g_text_since);
             // The layers, bottom to top: the screen, drawn segments, the countdown, overlays
-            render_live(cv, s, st, id(sntp_time).now().is_valid());
+            s.force_spinner = manual_sync && sync_show == MSS_SPINNER;
+            render_live(cv, s, st, id(sntp_time).now().is_valid() && !(manual_sync && sync_show == MSS_SCREEN));
             put_drawing(cv, drawing());
             if (cd.state != Countdown::IDLE && s.big != BIG_COUNTDOWN) {   // else the preset shows it already
               const int field = countdown_field(id(sel_cd_area).active_index().value_or(CDA_BIG));

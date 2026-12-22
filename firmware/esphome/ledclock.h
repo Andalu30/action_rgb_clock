@@ -14,6 +14,8 @@
 #include "esphome.h"
 #include "esphome/components/time/posix_tz.h"
 #include <esp_sntp.h>
+#include <esp_timer.h>
+#include <lwip/ip_addr.h>
 #include <algorithm>
 #include <atomic>
 #include <cctype>
@@ -690,6 +692,7 @@ struct Settings {
   int pm_icon{IM_AUTO}, unit_icons{IM_AUTO}, md_icons{IM_AUTO};
   int ms_style{MS_REAL};      // the date row's milliseconds: Millis
   bool sync_spinner{true};   // spinner on the top right until the time is synced
+  bool force_spinner{false};  // spinner on the top right anyway (a manual sync running)
   std::string text;
   uint32_t countdown_ms{0};  // set duration, shown while the countdown is idle
   int timezone{0};           // index into timezone_preset()
@@ -902,8 +905,8 @@ inline void render_live(Canvas &cv, const Settings &s, const Status &st, bool sy
 
   // ---- small row (top right): "1" + 2 digits, °C/°F
   bool unit_auto = false;
-  switch (!synced && s.sync_spinner ? -1 : small) {
-    case -1:  // not synced yet
+  switch ((!synced && s.sync_spinner) || s.force_spinner ? -1 : small) {
+    case -1:  // not synced yet, or a manual sync
       put_spinner(cv, F_SMALL, now);
       break;
     case SMALL_TEMP:
@@ -2246,6 +2249,93 @@ inline const char *apply_ntp_server(const std::string &custom) {
   esp_sntp_setservername(0, name);
   esp_sntp_init();
   return name;
+}
+
+// =============================================================== time sync
+//
+// ESPHome's sntp syncs on its own every update_interval (15 min) and at "Sync time now"
+// (apply_ntp_server() restarts SNTP); both end in on_time_sync. Only a manual sync shows on
+// the face. ESP-IDF doesn't say how far a sync moved the clock, so it is measured: between
+// syncs the system time is the uptime timer plus a fixed offset (ESP-IDF steps it, never slews
+// it here), so the offset's change at a sync is the correction. The drift is averaged since the
+// first sync: NTP's own jitter (a few ms) would swamp it between two syncs minutes apart.
+
+enum ManualSyncShows { MSS_SCREEN, MSS_SPINNER, MSS_NOTHING };  // the "Manual sync shows" select
+constexpr uint32_t MANUAL_SYNC_GIVE_UP_MS = 30000;
+
+class SyncWatch {
+ public:
+  /// on_time_sync (main loop, after ESP-IDF has set the clock).
+  void on_sync() {
+    const int64_t mono = esp_timer_get_time(), offset = offset_us_();
+    this->first_ = this->syncs_ == 0;
+    if (this->first_) {
+      this->offset_first_ = offset;
+      this->mono_first_ = mono;
+    } else {
+      this->correction_ms_ = (float) (offset - this->offset_) / 1000.0f;  // > 0: the clock was behind
+      const int64_t span = mono - this->mono_first_;  // corrections since the first sync, over this time
+      this->drift_ppm_ = span >= DRIFT_MIN_US ? -(float) (offset - this->offset_first_) * 1e6f / (float) span : NAN;
+    }
+    this->offset_ = offset;
+    this->syncs_++;
+    if (this->manual_)
+      this->manual_synced_ = true;
+  }
+  /// "Sync time now" pressed: show it for at least `min_ms`, until the sync comes (30 s at most).
+  void start_manual(uint32_t now, uint32_t min_ms) {
+    this->manual_ = true;
+    this->manual_synced_ = false;
+    this->manual_start_ = now;
+    this->manual_min_ = min_ms;
+  }
+  /// 20 ms loop: is a manual sync on show? `failed` true once, when it gives up.
+  bool manual(uint32_t now, bool *failed) {
+    *failed = false;
+    if (!this->manual_)
+      return false;
+    const uint32_t age = now - this->manual_start_;
+    if (age < this->manual_min_ || (!this->manual_synced_ && age < MANUAL_SYNC_GIVE_UP_MS))
+      return true;
+    *failed = !this->manual_synced_;
+    this->manual_ = false;
+    return false;
+  }
+  bool first() const { return this->first_; }          // the last sync set the clock from scratch
+  float correction_ms() const { return this->correction_ms_; }  // NAN until a second sync
+  float drift_ppm() const { return this->drift_ppm_; }          // NAN: < 10 min since the first sync
+  uint32_t syncs() const { return this->syncs_; }
+
+ protected:
+  static int64_t offset_us_() {
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    return (int64_t) tv.tv_sec * 1000000 + tv.tv_usec - esp_timer_get_time();
+  }
+  static constexpr int64_t DRIFT_MIN_US = 600000000;  // 10 min
+  int64_t offset_{0}, offset_first_{0}, mono_first_{0};
+  uint32_t syncs_{0};
+  bool first_{true};
+  float correction_ms_{NAN}, drift_ppm_{NAN};
+  bool manual_{false}, manual_synced_{false};
+  uint32_t manual_start_{0}, manual_min_{0};
+};
+inline SyncWatch &sync_watch() {
+  static SyncWatch w;
+  return w;
+}
+
+/// The server that answered the last poll: "name (address)", "" if none has yet.
+inline std::string ntp_source() {
+  for (uint8_t i = 0; i < SNTP_MAX_SERVERS; i++) {
+    const char *name = esp_sntp_getservername(i);
+    if (name == nullptr || !(esp_sntp_getreachability(i) & 1))
+      continue;
+    char ip[IPADDR_STRLEN_MAX];
+    ipaddr_ntoa_r(esp_sntp_getserver(i), ip, sizeof(ip));
+    return std::string(name) + " (" + ip + ")";
+  }
+  return "";
 }
 
 // =============================================================== test patterns
