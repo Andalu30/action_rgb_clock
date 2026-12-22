@@ -492,26 +492,45 @@ function syncInfo() {
   return p;
 }
 
-// Schedule: the entries in use (preset not Off), plus any opened with "Add entry"; the rest hidden
+// Schedule: the entries in use (preset not Off), in time order, then any opened with "Add entry"
+// (at the end until they get a preset). Entry numbers are only storage slots (the clock checks all
+// of them every minute), so they aren't shown. Remove = preset Off and time 00:00: an empty slot,
+// tidy in Home Assistant too. Rows aren't reordered while one of them has the focus.
 function scheduleRows() {
-  const opened = new Set();
+  const opened = [];
   const used = (k) => (val(SCHEDULE[k].preset) ?? 'Off') !== 'Off';
+  const remove = (k) => {
+    const i = opened.indexOf(k);
+    if (i >= 0) opened.splice(i, 1);
+    post(SCHEDULE[k].preset, 'set', { option: 'Off' });
+    post(SCHEDULE[k].at, 'set', { value: '00:00:00' });
+    dirty = true;
+  };
   const rows = SCHEDULE.map((s, k) => h('div', { class: 'sched-row' },
-    h('span', {}, `${k + 1}`), timeCtl(s.at, null), selectCtl(s.preset, null)));
+    timeCtl(s.at, null), selectCtl(s.preset, null),
+    h('button', { class: 'quiet', title: 'Remove this entry', onclick: () => remove(k) }, '✕')));
+  const list = h('div', { class: 'sched' });
   const empty = h('p', { class: 'note' }, 'No entries. To turn the display off at night, use Sleep above.');
   const add = h('button', {
     onclick: () => {
-      const k = SCHEDULE.findIndex((_, i) => !used(i) && !opened.has(i));
-      if (k >= 0) { opened.add(k); dirty = true; }
+      const k = SCHEDULE.findIndex((_, i) => !used(i) && !opened.includes(i));
+      if (k >= 0) { opened.push(k); dirty = true; }
     },
   }, 'Add entry');
+  let order = null;
   views.push(() => {
-    let shown = 0;
-    rows.forEach((r, k) => { const on = used(k) || opened.has(k); r.style.display = on ? '' : 'none'; shown += on ? 1 : 0; });
-    empty.style.display = shown ? 'none' : '';
-    add.style.display = shown < SCHEDULE.length ? '' : 'none';
+    const inUse = SCHEDULE.map((_, k) => k).filter(used)
+      .sort((a, b) => String(val(SCHEDULE[a].at) ?? '').localeCompare(String(val(SCHEDULE[b].at) ?? '')));
+    const shown = [...inUse, ...opened.filter((k) => !used(k))];
+    const key = shown.join(',');
+    if (key !== order && !list.contains(document.activeElement)) {
+      order = key;
+      list.replaceChildren(...shown.map((k) => rows[k]));
+    }
+    empty.style.display = shown.length ? 'none' : '';
+    add.style.display = shown.length < SCHEDULE.length ? '' : 'none';
   });
-  return [h('div', { class: 'sched' }, ...rows), empty, h('div', { class: 'actions' }, add)];
+  return [list, empty, h('div', { class: 'actions' }, add)];
 }
 
 function sleepInfo() {
@@ -695,11 +714,10 @@ const STYLE = `
 #lc-editor .seg button{border:0;border-radius:0;padding:5px 10px;font-size:13px}
 #lc-editor .seg button.on{background:var(--accent);color:#fff}
 #lc-editor .sched{display:grid;gap:8px}
-#lc-editor .sched-row{display:grid;grid-template-columns:24px 130px 1fr;gap:8px;align-items:center}
-#lc-editor .sched-row span{color:var(--muted)}
+#lc-editor .sched-row{display:grid;grid-template-columns:130px 1fr auto;gap:8px;align-items:center}
 #lc-toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#323232;color:#fff;padding:10px 16px;border-radius:8px;opacity:0;transition:opacity .3s;pointer-events:none;max-width:90vw}
 #lc-toast.show{opacity:1}
-@media (max-width:520px){#lc-editor .row>span:first-child{flex-basis:96px}#lc-editor .sched-row{grid-template-columns:20px 110px 1fr}}
+@media (max-width:520px){#lc-editor .row>span:first-child{flex-basis:96px}#lc-editor .sched-row{grid-template-columns:110px 1fr auto}}
 `;
 
 function route() {
