@@ -12,6 +12,8 @@ ESPHome firmware for the clock on an **ESP32-C3** (tested on a C3 "Super Mini": 
 ## Build and flash
 
 ```sh
+python3 -m venv ../../.venv && . ../../.venv/bin/activate   # once; the repo ignores .venv/
+pip install -r requirements.txt           # ESPHome, the tested version
 cp secrets.yaml.example secrets.yaml      # fill in Wi-Fi + passwords
 esphome run ledclock.yaml --device /dev/ttyACM0   # first time: USB
 esphome run ledclock.yaml --device <ip>          # then: Wi-Fi (OTA)
@@ -19,6 +21,8 @@ esphome logs ledclock.yaml --device <ip>         # live log
 ```
 
 On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` (ours is missing two LEDs, see [our build](../../docs/our-build.md)).
+
+**CI** ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) runs on every pull request and push to `main`: `esphome config` and `esphome compile` with the version in `requirements.txt` and the example secrets, failing on any compiler warning in `ledclock.h` or the YAML lambdas, plus `node --check editor.js`. To bump ESPHome, change `requirements.txt` and let CI build it.
 
 **Gotchas**
 

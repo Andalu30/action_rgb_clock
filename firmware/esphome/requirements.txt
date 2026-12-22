@@ -1,0 +1,2 @@
+# The ESPHome version the firmware is built and tested with (CI uses this file too).
+esphome==2026.11.1
