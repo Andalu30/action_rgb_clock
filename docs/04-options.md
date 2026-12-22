@@ -50,6 +50,6 @@ An ESP32-S3 (4 RMT TX channels) would be the cleanest board. **Decision (2026-11
 
 ## Decision: ESP32-C3, chains joined in pairs
 
-The C3 has 2 RMT TX channels for 4 chains, and ESPHome's maintained `esp32_rmt_led_strip` needs one per data line. So: one jumper per pair (Mon DOUT → R1 data, 8B DOUT → R11 data), 2 wires from the ESP, the stock driver for both chains. How: [06](06-led-conversion.md). (We first tried custom drivers to drive 4 wires; see [our build](our-build.md) for why that was a dead end.)
+The C3 has 2 RMT TX channels for 4 chains, and ESPHome's maintained `esp32_rmt_led_strip` needs one per data line. So: one jumper per pair (Mon DOUT → R1 data, 8B DOUT → R11 data), 2 wires from the ESP, the stock driver for both chains. How: [06](06-led-conversion.md). (We first tried custom drivers to drive 4 wires; see [our build](our-build.md) for why that was a dead end.) **Update 2026-12-22:** both chains on RMT with small buffers flickered under Wi-Fi load, so chain A now uses the C3's I2S port (DMA) instead: [08](08-led-flicker.md).
 
 - **C3 gotchas:** no LED data on strapping pins 2/8/9 or GPIO21 (boot log); ADC only on GPIO0–4 with Wi-Fi (NTC + light sensor); flash once over USB, then OTA; after OTA wait ~1 min before power-cycling (rollback).

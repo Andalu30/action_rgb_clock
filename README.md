@@ -80,6 +80,7 @@ docs/
   05-disassembly.md         opening it up
   06-led-conversion.md      how to convert the LEDs: wiring, jumpers, checks, testing
   07-display-architecture.md how the display is built: layers, overlays, presets, compatibility rules
+  08-led-flicker.md         why the LEDs flickered (late RMT refills) and the fix, tested on the clock
   our-build.md              our unit: quirks, detours, lessons, timeline
 hardware/
   README.md                 reference sheet: product, PCB, LED map, peripherals

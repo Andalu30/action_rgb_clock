@@ -27,6 +27,7 @@ On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` (ou
 **Gotchas**
 
 - **OTA rollback:** after an update over Wi-Fi, leave the clock powered **~1 minute** until the log says `Boot seems successful`. A reset before that makes the bootloader roll back to the previous firmware.
+- **Don't flood the web server:** dozens of requests a second (a script, a scanner) can starve the main loop until the watchdog resets the clock ([docs/08](../../docs/08-led-flicker.md#side-finding-a-flood-of-web-requests-resets-the-clock)). The editor (2 a second) and Home Assistant are fine.
 - **Two 5 V sources:** the C3 is powered from the clock's 5 V. Don't plug its USB in at the same time unless the board has a diode on VBUS.
 - **Pins:** keep LED data off the strapping pins (GPIO2/8/9) and GPIO21 (boot log). GPIO0–4 are the only ADC pins usable with Wi-Fi on: reserved for the NTC and light sensor.
 - **Time:** ESPHome 2026 doesn't set libc's `TZ` on the ESP32, so `localtime()` returns UTC. Use ESPHome's `epoch_to_local_tm()` with `get_global_tz()` (as `ledclock.h` does).
@@ -265,7 +266,7 @@ The steps:
 
 ## How it works
 
-- **LED chains:** joined in pairs by one jumper each, so ESPHome's own `esp32_rmt_led_strip` drives all 4 on the C3's 2 RMT channels, with no LED driver code of ours: chain A = R6 → Mon DOUT jumper → R1 (68 LEDs, GPIO10); chain B = R2 → 8B DOUT jumper → R11 (45 LEDs, GPIO5). Wiring: [docs/06](../../docs/06-led-conversion.md).
+- **LED chains:** joined in pairs by one jumper each, so 2 data lines drive all 4, with ESPHome's own drivers and no LED driver code of ours: chain A = R6 → Mon DOUT jumper → R1 (68 LEDs, GPIO10) on `i2s_clockless_led_strip` (I2S + DMA); chain B = R2 → 8B DOUT jumper → R11 (45 LEDs, GPIO5) on `esp32_rmt_led_strip` (`rmt_symbols: 96`). Both on RMT with small buffers flickered under Wi-Fi load: [docs/08](../../docs/08-led-flicker.md). Wiring: [docs/06](../../docs/06-led-conversion.md).
 - **Display loop** (20 ms `interval`): the layers draw into a *canvas* that records, per LED, what lit it (a *paint*: an area, an icon, the drawing, an overlay) → `Animator::roll()` redraws changing digits half-moved → `colourise()` turns each paint into a colour (area colour mode, effect at the LED's x, y) → `Animator::fade()` ramps digit LEDs in and out → `show()` copies the two frames to the strips; `face_string()` answers the editor's `GET /face`, only while an editor asks. Test patterns draw straight into the frames. Architecture and compatibility rules: [docs/07](../../docs/07-display-architecture.md).
 - **Presets:** `PresetStore` in `ledclock.h`. A preset is a 148-byte struct (`PresetData`) saved with ESPHome's preferences API, one entry per slot; new settings go into its spare bytes, where 0 keeps the old meaning, so saved presets survive firmware updates. The Preset and schedule selects get their options at runtime from the saved names.
 - **Text:** a best-effort 7-segment font (`glyph()`): digits, letters (some only in one case: `b d n r t`), `- _ = ' " ? ° ( ) /`; `.` shows as a low bar. Fields: big digits 4 characters, date row 3, small row 2; longer text scrolls.
@@ -275,6 +276,6 @@ The steps:
 ## Ideas
 
 - **Presets, later:** schedule entries per weekday; per-row colours; a preset playlist (cycle through presets, like WLED's).
-- **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. Light sensor → `adc` → auto-brightness. IR receiver → `remote_receiver` (the C3's RMT RX channels are separate from TX). Buttons → `binary_sensor` (switch screens). Buzzer → `rtttl` alarms.
+- **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. Light sensor → `adc` → auto-brightness. IR receiver → `remote_receiver` (the C3's RMT RX channels and memory blocks 2–3 are still free: chain B's RMT uses blocks 0–1, chain A is on I2S). Buttons → `binary_sensor` (switch screens). Buzzer → `rtttl` alarms.
 - PM icon as a "Wi-Fi lost" warning.
 - Time: with no network, expect ~1–3 s/day drift (**Clock drift** measures yours); DST keeps working offline once synced. Milliseconds are a show-off: NTP is only good to ±10–50 ms.

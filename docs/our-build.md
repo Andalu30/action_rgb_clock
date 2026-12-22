@@ -38,6 +38,7 @@ All of these were chasing the missing ground without knowing it.
 - **Use maintained components.** A custom driver turns every hardware fault into a plausible software theory.
 - **Change one thing at a time, and test it on the hardware** before the next.
 - A tiny reference firmware with only the stock driver is the best A/B tool there is.
+- **Then read the stock driver's own warnings.** Once the ground was fixed, the residual flicker was the RMT driver's refill interrupt coming late under Wi-Fi load, which ESPHome documents. Calm refresh had been hiding it ([08](08-led-flicker.md)).
 
 ## Timeline
 
@@ -61,3 +62,8 @@ All of these were chasing the missing ground without knowing it.
 
 - Presets like WLED (save, load, 7 built-ins, daily schedule) and a layered display: screen, drawn segments, countdown, overlays (messages on any area from Home Assistant), icon modes, colour per area, effects that use each LED's position. Editor page served by the clock ([07](07-display-architecture.md)).
 - The editor's live preview first published a hidden *Face* entity four times a second while an editor was open, which also went to Home Assistant. More LED interference was seen while testing, so it became `GET /face`: built and sent only while an editor on screen asks, to that browser only.
+
+**2026-12-22**
+
+- The residual flicker, found: ESPHome's RMT LED driver refills a 48-symbol buffer from an interrupt once per LED, and under Wi-Fi load the refill comes late (ESPHome's docs warn about it). Tested on the clock by A/B: under the same web load the chain with the smaller buffer flickered, mostly green, and swapping firmware moved the flicker with the buffer. **Fix:** chain A on the I2S driver (DMA), chain B on RMT with twice the buffer, refills kept running during flash writes. No flicker under load ([08](08-led-flicker.md)).
+- Side finding: a flood of web requests (~47 a second) resets the clock by the task watchdog, whatever the LED driver.
