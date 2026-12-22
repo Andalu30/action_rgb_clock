@@ -12,6 +12,8 @@ ESPHome firmware for the clock on an **ESP32-C3** (tested on a C3 "Super Mini": 
 ## Build and flash
 
 ```sh
+python3 -m venv ../../.venv && . ../../.venv/bin/activate   # once; the repo ignores .venv/
+pip install -r requirements.txt           # ESPHome, the tested version
 cp secrets.yaml.example secrets.yaml      # fill in Wi-Fi + passwords
 esphome run ledclock.yaml --device /dev/ttyACM0   # first time: USB
 esphome run ledclock.yaml --device <ip>          # then: Wi-Fi (OTA)
@@ -19,6 +21,8 @@ esphome logs ledclock.yaml --device <ip>         # live log
 ```
 
 On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` (ours is missing two LEDs, see [our build](../../docs/our-build.md)).
+
+**CI** ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) runs on every pull request and push to `main`: `esphome config` and `esphome compile` with the version in `requirements.txt` and the example secrets, failing on any compiler warning in `ledclock.h` or the YAML lambdas, plus `node --check editor.js`. To bump ESPHome, change `requirements.txt` and let CI build it.
 
 **Gotchas**
 
@@ -44,7 +48,7 @@ On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` (ou
   |---|---|---|
   | Big digits | left and centre, HH:MM | time, minutes:seconds, countdown, day+month, temperature, custom text, off, **ISO date**, month+day, year, weekday, value |
   | Small row | top right ("1" + 2 digits, °C/°F) | temperature, seconds, custom text, off, minutes, hours, day, month, year (2 digits), weekday (2 letters), value |
-  | Date row | bottom right ("1" + 3 digits, M and D) | month/day, seconds, milliseconds, temperature, custom text, timezone, off, 12-hour time (`1259`: the half digit is exactly an hour's tens), weekday (3 letters), day of year, ISO week number, value |
+  | Date row | bottom right ("1" + 3 digits, M and D) | month/day, seconds, milliseconds (real or simulated, below), temperature, custom text, timezone, off, 12-hour time (`1259`: the half digit is exactly an hour's tens), weekday (3 letters), day of year, ISO week number, value |
 
   **Value** is a number Home Assistant sends (`set_value`: humidity, CO₂, a count…), as large as the area fits (big digits −999..9999, bottom right up to 1999, top right up to 199; beyond: `Hi`/`Lo`; none yet: dashes).
 
@@ -54,9 +58,13 @@ On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` (ou
 
   **Icons:** PM, °C/°F and M/D each have a mode: *Auto* (PM with 12-hour time after noon; °C/°F with the temperature on the top right; M and D with the month/day on the bottom right), *On*, *Off*, *Blink*. Weekday LEDs on/off, Colon blink/on/off, DST icon off/daylight saving/time synced, Alarm 1/2 on/off as before.
 
+  **Icon colours:** lit icons take the **Icons colour** (Display colour + effect, Accent colour, or Display colour without the effect, like the areas). Any single icon can instead belong to the digits next to it and take *their* colour (**Icons in digit colour**): weekdays, PM, each colon dot on its own and AL1/AL2 go with the big digits; °C, °F and DST with the top right; M and D with the bottom right. So a colon can match the digits while the weekdays stay in the accent colour, or just the top dot can. In the editor: one chip per icon. As text: names separated by spaces, `MON`…`SUN PM COLON-TOP COLON-BOTTOM AL1 AL2 C F DST M D` (also `COLON` for both dots, `DAYS`, `ALL`).
+
+  **Milliseconds:** no refresh rate can show them truthfully (at 50 frames a second the tens only ever show even digits and the ones barely move), so **Milliseconds** can be *Real* or *Simulated*: the hundreds stay real, the tens step through every digit and the ones are random, so it reads like a fast counter. Either way, use Refresh *Calm digits, fast rows* or *Smooth* for it; with *Calm* the row changes 4 times a second.
+
   **Segment level:** in any text (custom text, messages, Home Assistant), `{abg}` is one digit with segments a, b and g lit: a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle (`{}` = a blank digit). **Drawn segments** light any LED (segment or icon) on top of the screen, saved in the preset; draw them on the editor's preview (✎), or set the **Drawn segments** text (29 hex digits, see docs/07).
 
-  Until the time is synced, the big digits show `--:--`, the date row shows `ntp` whatever it's set to (so it shows on every preset, Minimal included), and seconds on the small row show `--`.
+  Until the time is synced, the big digits show `--:--`, the date row shows `ntp` and the top right shows a **spinner** (a short snake running round its two digits), whatever they're set to (so it shows on every preset, Minimal included). The spinner is sent at full speed even with Refresh *Calm*, until the time arrives. **Spinner while syncing** off: the top right shows what it's set to (`--` for clock values).
 - **Countdown:** set **Countdown minutes/seconds**, then **Start** (also resumes), **Pause**, **Reset**.
   - While it runs, is paused, or for a minute after 0, it **takes over its area** (**Countdown shows on**: big digits, top right or bottom right) whatever the preset shows; the rest of the screen stays. **Reset** (or that minute passing) gives the area back. A preset whose big digits show the countdown (the built-in *Countdown*) keeps showing `00:00` after the minute.
   - Big digits: MM:SS under an hour, H:MM from an hour (colon blinking). Bottom right: M:SS up to 19:59, then minutes. Top right: seconds up to 199, then minutes. Paused: blinks slowly. At 0: zeros blink for a minute, and Home Assistant gets the event `esphome.ledclock_countdown_done`.
@@ -65,6 +73,14 @@ On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` (ou
   - **Colour cycle:** every LED, white → red → green → blue each second: load test and colour order.
   - **Find LED:** one LED by chain + index; "Find LED lit" names it, e.g. `A #40 = R1 #4`.
 - **Off.**
+
+## Time sync
+
+The clock syncs with NTP on its own every 15 minutes (ESPHome's `sntp`, three servers: the first one, or the **NTP server** entity if set, then the others as fallbacks). Automatic syncs never show on the face.
+
+- **Sync time now** (Clock group, and the editor's Clock card) asks the server at once. **Manual sync shows** what it looks like: *Syncing screen* (as at boot: `--:--`, `ntp`, the spinner), *Spinner* (only the spinner on the top right; the time stays), or *Nothing*. It shows for at least **Sync display for** seconds (default 3) and until the sync arrives; with no answer in 30 s, `FAIL` on the big digits for 3 s. Handy for testing what boot looks like without rebooting.
+- **What a sync did**, as diagnostic entities (and a line in the editor): **Last time sync**; **Time source**, the server that answered and its address (pool names resolve to a different server now and then); **Time correction**, how far the last sync moved the clock in ms (> 0: it was behind; unknown after the first sync since boot, which sets the clock from scratch); **Clock drift**, how fast or slow the clock runs between syncs, in ppm, averaged since the first sync (known after 10 minutes, steadier the longer it runs; 11.6 ppm = 1 s a day). ESP-IDF doesn't report the correction: the clock measures it (between syncs, system time = uptime timer + a fixed offset; a sync changes the offset by exactly the correction).
+- ESP-IDF's default is **one** NTP server: the YAML raises `CONFIG_LWIP_SNTP_MAX_SERVERS` to 3, or the second and third servers would be silently ignored.
 
 ## Editor page
 
@@ -91,13 +107,13 @@ What a preset saves:
 
 | Part | Saved |
 |---|---|
-| Layout: big digits, date row, small row, weekday LEDs, colon, DST icon, PM / °C°F / M D icon modes, drawn segments | always |
+| Layout: big digits, date row, small row, milliseconds (real / simulated), weekday LEDs, colon, DST icon, PM / °C°F / M D icon modes, drawn segments | always |
 | Behaviour: animation and its time, alternate view (areas, every, for), on the hour | always |
-| Effect, effect speed, Display colour, Accent colour, accent on icons, colour per area (big digits, top right, bottom right, drawn segments) | if **Preset includes colours** is on when saving |
+| Effect, effect speed, Display colour, Accent colour, colour per area (big digits, top right, bottom right, drawn segments, icons), icons in digit colour | if **Preset includes colours** is on when saving |
 | Display brightness | if **Preset includes brightness** is on when saving |
 | Custom text | when one of its areas shows the custom text |
 
-Not in presets (clock-wide settings): Display on/off, timezone, 12-hour clock, leading zero, °C/°F, Refresh, the alarm icons (status, for automations), where the countdown shows, messages, the event pop-ups, the schedule, NTP. Loading a preset sets the two *includes* switches to what it has, so Save keeps them.
+Not in presets (clock-wide settings): Display on/off, timezone, 12-hour clock, leading zero, °C/°F, Refresh, the sync spinner, the alarm icons (status, for automations), where the countdown shows, messages, the event pop-ups, the schedule, NTP. Loading a preset sets the two *includes* switches to what it has, so Save keeps them.
 
 **Preset name for** (seconds, 0 = off): show a preset's name on the big digits for that long when it is loaded (by hand, by Home Assistant or by the schedule).
 
@@ -150,15 +166,15 @@ Settings are saved and survive reboots, except Mode and the test controls.
 | Presets | Preset name · Save preset · Rename preset · Delete preset · Restore built-in presets · Preset includes colours · Preset includes brightness · Preset name for · Preset status |
 | Countdown | Countdown minutes · Countdown seconds · Start · Pause · Reset · Countdown shows on · Countdown state (idle / running / paused / done) |
 | Messages | Message · Message area · Message for · Message style · Show message · Clear messages |
-| Layout | Big digits · Date row · Small row · Weekday LEDs · Colon (blink/on/off) · DST icon (off / daylight saving / time synced) · PM icon · °C and °F icons · M and D icons (auto / on / off / blink) · Drawn segments · Alarm 1 icon · Alarm 2 icon |
+| Layout | Big digits · Date row · Milliseconds (real / simulated) · Small row · Weekday LEDs · Colon (blink/on/off) · DST icon (off / daylight saving / time synced) · PM icon · °C and °F icons · M and D icons (auto / on / off / blink) · Drawn segments · Alarm 1 icon · Alarm 2 icon |
 | Behaviour | Animation (off / fade / roll) · Animation time · Alternate big digits / date row / small row · Alternate every · Alternate for · On the hour (nothing / flash / rainbow) |
-| Colours and effects | **Effect** (below) · Effect speed · **Accent colour** light · Accent colour on icons · Big digits / Top right / Bottom right / Drawn segments colour (Display + effect, Accent, Display without effect) |
+| Colours and effects | **Effect** (below) · Effect speed · **Accent colour** light · Big digits / Top right / Bottom right / Drawn segments / Icons colour (Display + effect, Accent, Display without effect) · Icons in digit colour |
 | Schedule | Schedule 1–4 at · Schedule 1–4 preset |
-| Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Sync time now · Last time sync |
+| Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Spinner while syncing · Sync time now · Manual sync shows · Sync display for · Last time sync · Time source · Time correction · Clock drift ([time sync](#time-sync)) |
 | Test | Test pattern · Find LED chain / index / next / prev / lit |
 | Diagnostics | Uptime · Wi-Fi signal · Reset reason · IP address · Shown temperature · Restart |
 
-**Effects** use each LED's position on the face (measured from the board): Solid · Rainbow (all one colour, cycling) · Rainbow wave (left to right) · Gradient (Display → Accent, left to right) · Breathe · Twinkle (Accent sparkles) · Rainbow (vertical) · Rainbow (diagonal) · Rainbow (radial, from the centre) · Rainbow per digit · Plasma · Fire (hotter at the bottom, flickering) · Scanner (a bright band sweeping across) · Gradient (vertical, Display → Accent top to bottom). Areas set to *Accent colour* or *Display colour* don't take the effect.
+**Effects** use each LED's position on the face (measured from the board): Solid · Rainbow (all one colour, cycling) · Rainbow wave (left to right) · Gradient (Display → Accent, left to right) · Breathe · Twinkle (Accent sparkles) · Rainbow (vertical) · Rainbow (diagonal) · Rainbow (radial, from the centre) · Rainbow per digit · Plasma · Fire (hotter at the bottom, flickering) · Scanner (a bright band sweeping across) · Gradient (vertical, Display → Accent top to bottom). Areas (and icons) set to *Accent colour* or *Display colour* don't take the effect.
 
 **Refresh**, decided per chain (the big digits are one chain, the date + small rows the other, on separate wires):
 - *Calm* (default): a chain is sent only when its picture changes (at most 4/s), plus a full refresh every 10 s. Least activity on the data lines, visibly less flicker, especially on sparse screens like Minimal. Animated effects step at 4/s.
@@ -261,4 +277,4 @@ The steps:
 - **Presets, later:** schedule entries per weekday; per-row colours; a preset playlist (cycle through presets, like WLED's).
 - **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. Light sensor → `adc` → auto-brightness. IR receiver → `remote_receiver` (the C3's RMT RX channels are separate from TX). Buttons → `binary_sensor` (switch screens). Buzzer → `rtttl` alarms.
 - PM icon as a "Wi-Fi lost" warning.
-- Time: with no network, expect ~1–3 s/day drift; DST keeps working offline once synced. Milliseconds are a show-off: NTP is only good to ±10–50 ms.
+- Time: with no network, expect ~1–3 s/day drift (**Clock drift** measures yours); DST keeps working offline once synced. Milliseconds are a show-off: NTP is only good to ±10–50 ms.

@@ -7,3 +7,6 @@ __pycache__/
 hardware/photos/raw/
 # raw tool output (kernel logs list other USB devices and their serials)
 captures/
+
+# local Python environment (ESPHome)
+.venv/
