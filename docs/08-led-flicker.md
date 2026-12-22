@@ -147,7 +147,7 @@ Reading it: if step 1 cuts chain A's glitches and leaves chain B's alone, it's l
 
 ## The fix
 
-What [`ledclock.yaml`](../firmware/esphome/ledclock.yaml) does now (mitigations #3 and #2 above):
+What [`ledclock-esp32c3.yaml`](../firmware/esphome/ledclock-esp32c3.yaml) (the ESP32-C3 board file) does now (mitigations #3 and #2 above):
 
 ```yaml
 esp32:

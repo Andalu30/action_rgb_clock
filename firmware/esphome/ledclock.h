@@ -10,11 +10,27 @@
 // Logical chains, in LED order: A = R6 (0..35) + R1 (36..67), B = R2 (0..24) + R11 (25..44).
 // The LED order was first published by ThinkPadNL/ActionLEDClock and checked on our board;
 // the hour-tens e/f segments are swapped there. The code here is our own.
+//
+// Boards: ESP32 (ESP-IDF; our ESP32-C3) and ESP8266 (Arduino). The few platform bits are
+// marked USE_ESP32 / USE_ESP8266: SNTP and the uptime timer (time sync), GET /face (web server
+// library) and where presets are stored (ESP8266: two flash sectors of our own, see PresetStore).
 
 #include "esphome.h"
 #include "esphome/components/time/posix_tz.h"
+#ifdef USE_ESP32
 #include <esp_sntp.h>
 #include <esp_timer.h>
+#elif defined(USE_ESP8266)
+#include <Arduino.h>  // micros64()
+#include <sntp.h>
+#include "esphome/components/esp8266/preferences.h"
+extern "C" {
+#include <spi_flash.h>
+}
+extern "C" uint32_t _FS_start;  // from the linker script: where the filesystem area starts (see FlashPair)
+#else
+#error "ledclock.h: only ESP32 (ESP-IDF) and ESP8266 are supported"
+#endif
 #include <lwip/ip_addr.h>
 #include <algorithm>
 #include <atomic>
@@ -31,6 +47,10 @@ namespace ledclock {
 using esphome::Color;
 using esphome::light::ESPHSVColor;
 using Strip = esphome::light::AddressableLight;
+
+/// esphome::millis(). ESPHome's ESP8266 build defines millis() as a macro for it, which would
+/// turn the qualified name into esphome::esphome::millis(): the parentheses stop the macro.
+inline uint32_t uptime_ms() { return (esphome::millis)(); }
 
 constexpr int NA = 68, NB = 45;   // logical chain lengths
 constexpr int R1 = 36;            // R1 starts here in chain A
@@ -61,9 +81,12 @@ inline void show(Frame &f, int from, Strip *strip) {
 }
 
 /// Same, but leaves out frame[skip_from, skip_from + skip_n): LEDs taken off the board.
-inline void show_skipping(Frame &f, int skip_from, int skip_n, Strip *strip) {
-  for (int i = 0; i < strip->size(); i++)
-    (*strip)[i] = f[i < skip_from ? i : i + skip_n];
+/// `from` > 0: the strip starts further into the frame (one wire per resistor: R11 = from R11).
+inline void show_skipping(Frame &f, int skip_from, int skip_n, Strip *strip, int from = 0) {
+  for (int i = 0; i < strip->size(); i++) {
+    const int k = from + i;
+    (*strip)[i] = f[k < skip_from ? k : k + skip_n];
+  }
   strip->schedule_show();
 }
 
@@ -545,7 +568,7 @@ inline int simulated_ms(int ms) {
 
 // =============================================================== live screen
 
-// What each area can show. Order = order of the options in ledclock.yaml.
+// What each area can show. Order = order of the options in common/ledclock-common.yaml.
 // New options go at the end: settings and presets store the position.
 enum BigContent {
   BIG_TIME, BIG_MMSS, BIG_COUNTDOWN, BIG_DATE, BIG_TEMP, BIG_TEXT, BIG_OFF, BIG_ISO,
@@ -768,7 +791,7 @@ inline void render_live(Canvas &cv, const Settings &s, const Status &st, bool sy
   // Until the time is synced: "--:--" on the big digits (colon blinking), "ntp" on the date
   // row and the spinner on the top right whatever they are set to (so it shows on every
   // screen), dashes for other clock values.
-  const uint32_t now = esphome::millis();
+  const uint32_t now = uptime_ms();
   const char unit = s.fahrenheit ? 'F' : 'C';
   const int temp = temp_in_unit(s, st);
   const int value = (int) lroundf(st.value);
@@ -1083,7 +1106,7 @@ class Overlays {
   /// at least one full scroll). Replaces the overlay from the same source on the same area.
   void show(uint8_t area, uint8_t source, int priority, const std::string &text, uint32_t seconds,
             uint8_t colour = OC_AREA, Color rgb = Color::BLACK, bool blink = false) {
-    const uint32_t now = esphome::millis();
+    const uint32_t now = uptime_ms();
     int k = -1;
     for (int i = 0; i < N_OVERLAYS && k < 0; i++)
       if (this->slot_[i].used && this->slot_[i].area == area && this->slot_[i].source == source)
@@ -1349,7 +1372,7 @@ inline void colourise(const Canvas &cv, const Look &L, Frame &fa, Frame &fb) {
   init_geometry();
   init_fields();
   init_icons();
-  const uint32_t now = esphome::millis();
+  const uint32_t now = uptime_ms();
   for (int i = 0; i < NA; i++)
     fa[i] = cv.a[i] == OFF || L.level == 0 ? Color::BLACK : paint_colour(L, cv.a[i], XA[i], YA[i], i, DIGIT_A[i], now);
   for (int i = 0; i < NB; i++)
@@ -1406,7 +1429,7 @@ class FacePreview {
   }
   /// Web server task: the latest text ("" until the loop has built one, within 20 ms).
   std::string get() {
-    asked_.store(esphome::millis() | 1);
+    asked_.store(uptime_ms() | 1);
     esphome::LockGuard g(lock_);
     return text_;
   }
@@ -1430,11 +1453,19 @@ class FaceHandler : public AsyncWebHandler {
   bool canHandle(AsyncWebServerRequest *request) const override {
     if (request->method() != HTTP_GET)
       return false;
+#ifdef USE_ESP32  // ESPHome's own web server (ESP-IDF)
     char url[AsyncWebServerRequest::URL_BUF_SIZE];
     return request->url_to(url) == "/face";
+#else  // ESPAsyncWebServer (Arduino)
+    return request->url() == "/face";
+#endif
   }
   void handleRequest(AsyncWebServerRequest *request) override {
+#ifdef USE_ESP32
     auto *res = request->beginResponse(200, "text/plain", face_preview().get());
+#else
+    auto *res = request->beginResponse(200, "text/plain", String(face_preview().get().c_str()));
+#endif
     res->addHeader("Cache-Control", "no-store");
     request->send(res);
   }
@@ -1600,8 +1631,11 @@ class HourChime {
 // alternate view, on the hour). Optionally (flags) also colours + effect, brightness, and
 // the custom text (saved automatically when an area shows it). A daily schedule can load
 // presets at set times.
-// Storage: one NVS entry per slot via ESPHome's preferences (saving a preset writes only
-// that slot), plus one small entry for the active preset and the schedule.
+// Storage, ESP32: one NVS entry per slot via ESPHome's preferences (saving a preset writes
+// only that slot), plus one small entry for the active preset and the schedule.
+// Storage, ESP8266: ESPHome's saved settings there are 512 bytes in all, far too small, so the
+// presets, the active preset, the schedule and the live settings presets cover go into two
+// flash sectors of our own (FlashPair, below), and those entities aren't restored by ESPHome.
 //
 // Thread safety: the web server reads select options from its own task. The option tables
 // therefore live as long as the store and are only ever repointed, never freed.
@@ -1711,7 +1745,7 @@ inline std::vector<PresetData> default_presets() {
   return v;
 }
 
-/// The entities a preset reads and sets; bound once at boot (on_boot in ledclock.yaml).
+/// The entities a preset reads and sets; bound once at boot (on_boot in common/ledclock-common.yaml).
 struct Controls {
   esphome::select::Select *preset{}, *big{}, *date{}, *small{}, *colon{}, *dst_icon{}, *effect{};
   esphome::select::Select *anim{}, *alt_big{}, *alt_date{}, *alt_small{}, *hourly{};
@@ -1805,8 +1839,10 @@ inline bool matches(const PresetData &p, const PresetData &live) {
   return true;
 }
 
-/// Set the entities to preset `p` (the light on/off state is left alone).
-inline void apply(const PresetData &p) {
+/// Set the entities to preset `p` (the light on/off state is left alone). `live`: the stored
+/// live settings (ESP8266, at boot): everything but the lights (ESPHome restores those), the
+/// "Preset includes" switches and the preset name.
+inline void apply(const PresetData &p, bool live = false) {
   const Controls &c = controls();
   c.big->make_call().set_index(p.big).perform();
   c.date->make_call().set_index(p.date).perform();
@@ -1840,8 +1876,13 @@ inline void apply(const PresetData &p) {
     c.icon_digits->make_call()
         .set_value(icon_names(p.icon_digits[0] | p.icon_digits[1] << 8 | (uint32_t) p.icon_digits[2] << 16))
         .perform();
-    c.accent->make_call().set_rgb(p.accent[0] / 255.0f, p.accent[1] / 255.0f, p.accent[2] / 255.0f).perform();
+    if (!live)
+      c.accent->make_call().set_rgb(p.accent[0] / 255.0f, p.accent[1] / 255.0f, p.accent[2] / 255.0f).perform();
   }
+  if (p.flags & PF_TEXT)
+    c.text->make_call().set_value(p.text).perform();
+  if (live)
+    return;
   if (p.flags & (PF_LOOK | PF_BRIGHTNESS)) {
     auto call = c.display->make_call();
     if (p.flags & PF_LOOK) {
@@ -1852,18 +1893,154 @@ inline void apply(const PresetData &p) {
       call.set_brightness(p.brightness / 255.0f);
     call.perform();
   }
-  if (p.flags & PF_TEXT)
-    c.text->make_call().set_value(p.text).perform();
   // What it includes, so Save keeps that
   (p.flags & PF_LOOK) ? c.with_look->turn_on() : c.with_look->turn_off();
   (p.flags & PF_BRIGHTNESS) ? c.with_brightness->turn_on() : c.with_brightness->turn_off();
   c.name->make_call().set_value(p.name).perform();
 }
 
+#ifdef USE_ESP8266
+/// The live settings as stored on the ESP8266: what a preset with colours and text holds, minus
+/// the two lights (ESPHome restores those; leaving them out spares the flash on every dimming).
+inline PresetData live_record() {
+  PresetData p = capture();
+  p.flags = PF_LOOK | PF_TEXT;
+  memset(p.main, 0, sizeof(p.main));
+  memset(p.accent, 0, sizeof(p.accent));
+  p.main_cb = p.brightness = 0;
+  return p;
+}
+
+/// ESP8266: two flash sectors, written alternately; the newest intact one counts, so a power
+/// cut while writing loses at most that change. Each holds a header (written last), then the
+/// parts. Where: 1 MB into the flash, past the largest firmware the ESP8266 can run (1 MB) and
+/// below where an OTA update is staged (the 1 MB just under the filesystem area, which the D1
+/// mini's 4 MB layout leaves empty: it starts at 0x3FB000, with ESPHome's own saved settings,
+/// RF calibration and Wi-Fi data above it). A smaller layout: nothing is stored (logged).
+/// Changing the parts' sizes makes old contents invalid (they are checked): add a migration then.
+class FlashPair {
+ public:
+  struct Part {
+    void *data;     // 4-byte aligned
+    uint32_t size;  // a multiple of 4
+  };
+  static constexpr uint32_t SECTOR = 0x1000, BASE = 0x100000, MAX_FIRMWARE = 0x100000;
+  static constexpr uint32_t MAGIC = 0x3150434C;  // "LCP1"
+
+  /// Is there room between the firmware and the OTA staging area?
+  static bool usable() {
+    const uint32_t fs_start = (uint32_t) (uintptr_t) &_FS_start - 0x40200000u;
+    return fs_start >= BASE + 2 * SECTOR + MAX_FIRMWARE;
+  }
+  /// Read the newest intact copy into the parts; false = none (the parts then hold garbage).
+  bool load(const Part *parts, int n) {
+    if (!usable())
+      return false;
+    Header h[2];
+    bool ok[2];
+    for (int k = 0; k < 2; k++) {
+      ok[k] = spi_flash_read(addr_(k), reinterpret_cast<uint32_t *>(&h[k]), sizeof(Header)) == SPI_FLASH_RESULT_OK &&
+              h[k].magic == MAGIC && h[k].size == total_(parts, n);
+    }
+    const int newest = ok[0] && ok[1] ? ((int32_t) (h[1].seq - h[0].seq) > 0 ? 1 : 0) : (ok[1] ? 1 : 0);
+    for (int k : {newest, 1 - newest}) {
+      if (!ok[k])
+        continue;
+      uint32_t at = addr_(k) + sizeof(Header);
+      bool read = true;
+      for (int i = 0; i < n && read; i++) {
+        read = spi_flash_read(at, static_cast<uint32_t *>(parts[i].data), parts[i].size) == SPI_FLASH_RESULT_OK;
+        at += parts[i].size;
+      }
+      if (read && checksum_(parts, n) == h[k].sum) {
+        this->seq_ = h[k].seq;
+        this->next_ = 1 - k;
+        return true;
+      }
+    }
+    return false;
+  }
+  /// Write the parts over the older copy.
+  bool save(const Part *parts, int n) {
+    if (!usable())
+      return false;
+    const uint32_t a = addr_(this->next_);
+    Header h{MAGIC, this->seq_ + 1, checksum_(parts, n), total_(parts, n)};
+    if (spi_flash_erase_sector(a / SECTOR) != SPI_FLASH_RESULT_OK)
+      return false;
+    uint32_t at = a + sizeof(Header);
+    for (int i = 0; i < n; i++) {
+      if (spi_flash_write(at, static_cast<uint32_t *>(parts[i].data), parts[i].size) != SPI_FLASH_RESULT_OK)
+        return false;
+      at += parts[i].size;
+    }
+    if (spi_flash_write(a, reinterpret_cast<uint32_t *>(&h), sizeof(h)) != SPI_FLASH_RESULT_OK)
+      return false;
+    this->seq_ = h.seq;
+    this->next_ ^= 1;
+    return true;
+  }
+
+ protected:
+  struct Header {
+    uint32_t magic, seq, sum, size;
+  };
+  static uint32_t addr_(int k) { return BASE + (uint32_t) k * SECTOR; }
+  static uint32_t total_(const Part *parts, int n) {
+    uint32_t t = 0;
+    for (int i = 0; i < n; i++)
+      t += parts[i].size;
+    return t;
+  }
+  static uint32_t checksum_(const Part *parts, int n) {  // FNV-1a
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < n; i++)
+      for (uint32_t j = 0; j < parts[i].size; j++)
+        h = (h ^ static_cast<const uint8_t *>(parts[i].data)[j]) * 16777619u;
+    return h;
+  }
+  uint32_t seq_{0};
+  int next_{0};
+};
+#endif
+
+/// ESP8266: how much of ESPHome's own flash store for saved settings is taken (on_boot logs
+/// it). A setting that no longer fits is silently not saved.
+inline void log_saved_settings() {
+#ifdef USE_ESP8266
+  const unsigned used = esphome::esp8266::get_preferences()->current_flash_offset;
+  if (used + 8 > ESP8266_PREFERENCES_FLASH_WORDS)
+    ESP_LOGW("preset", "ESPHome's saved settings: %u of %u flash words, nearly full", used,
+             (unsigned) ESP8266_PREFERENCES_FLASH_WORDS);
+  else
+    ESP_LOGI("preset", "ESPHome's saved settings: %u of %u flash words", used, (unsigned) ESP8266_PREFERENCES_FLASH_WORDS);
+#endif
+}
+
 /// The preset slots, the Preset and schedule selects' options, the active preset, the schedule.
 class PresetStore {
  public:
   void setup() {
+#ifdef USE_ESP8266
+    if (!FlashPair::usable())
+      ESP_LOGE("preset", "No room for presets in this flash layout (needs 4 MB): they last until a reboot");
+    const bool loaded = this->flash_load_();
+    for (int i = 0; i < MAX_PRESETS; i++) {
+      if (!loaded || this->slot_[i].format != PRESET_FORMAT)
+        this->slot_[i] = PresetData{};
+      this->slot_[i].name[PRESET_NAME_LEN] = this->slot_[i].text[PRESET_TEXT_LEN] = '\0';
+      if (this->used(i))
+        normalise(this->slot_[i]);
+    }
+    this->live_ok_ = loaded && this->live_.format == PRESET_FORMAT;
+    if (!this->live_ok_)
+      this->live_ = PresetData{};  // none yet: check() stores the live settings a few seconds after boot
+    if (this->live_ok_) {
+      this->live_.text[PRESET_TEXT_LEN] = '\0';
+      apply(this->live_, true);  // the settings from before the reboot
+    }
+    if (!loaded || !this->meta_.seeded) {
+#else
     // Format 1 (one day of development, 24-byte names) used "ledclock_presets"; not migrated.
     const uint32_t base = esphome::fnv1_hash("ledclock_presets_v2");
     for (int i = 0; i < MAX_PRESETS; i++) {
@@ -1876,6 +2053,7 @@ class PresetStore {
     }
     this->pref_meta_ = esphome::global_preferences->make_preference<Meta>(base - 1);
     if (!this->pref_meta_.load(&this->meta_) || !this->meta_.seeded) {
+#endif
       // First boot: the built-in presets, once (deleting them all later sticks)
       this->meta_ = Meta{};
       memset(this->meta_.sched, -1, sizeof(this->meta_.sched));
@@ -1959,6 +2137,18 @@ class PresetStore {
   void check() {
     if (this->shown_ >= 0 && !matches(this->slot_[this->shown_], capture()))
       this->show(-1);
+#ifdef USE_ESP8266
+    // The live settings: stored 5 s after the last change (at most a minute late), to spare the flash
+    const uint32_t now = uptime_ms();
+    const PresetData live = live_record();
+    if (!this->live_ok_ || memcmp(&live, &this->live_, sizeof(live)) != 0) {
+      this->live_ = live;
+      this->live_ok_ = true;
+      this->mark_dirty_(now);
+    }
+    if (this->dirty_ && (now - this->dirty_last_ >= 5000 || now - this->dirty_first_ >= 60000))
+      this->commit_();
+#endif
   }
 
   /// Save the live settings as `name`: over the preset with that name, else into a free slot.
@@ -2041,6 +2231,7 @@ class PresetStore {
   void restore_defaults(bool report = true) {
     int done = 0;
     std::string skipped;
+    this->batch_ = true;  // ESP8266: one flash write for all of them
     for (const auto &d : default_presets()) {
       int slot = this->find(d.name);
       if (slot < 0)
@@ -2052,6 +2243,10 @@ class PresetStore {
       this->write_(slot, d);
       done++;
     }
+    this->batch_ = false;
+#ifdef USE_ESP8266
+    this->commit_();
+#endif
     if (!report)
       return;
     this->rebuild_options();
@@ -2139,14 +2334,50 @@ class PresetStore {
   }
   void write_(int slot, const PresetData &p) {
     this->slot_[slot] = p;
+#ifdef USE_ESP8266
+    if (!this->batch_)
+      this->commit_();  // everything, meta included
+#else
     this->pref_[slot].save(&this->slot_[slot]);
     esphome::global_preferences->sync();  // now, not at the next periodic flush
+#endif
   }
   void save_meta_(bool sync) {
+#ifdef USE_ESP8266
+    if (sync)
+      this->commit_();
+    else
+      this->mark_dirty_(uptime_ms());  // with the next write, or by check() a few seconds later
+#else
     this->pref_meta_.save(&this->meta_);
     if (sync)
       esphome::global_preferences->sync();
+#endif
   }
+#ifdef USE_ESP8266
+  bool flash_load_() {
+    static_assert(sizeof(Meta) <= 8, "Meta is stored in 8 bytes on the ESP8266");
+    uint32_t meta[2] = {0, 0};
+    const FlashPair::Part parts[] = {{meta, sizeof(meta)}, {this->slot_, sizeof(this->slot_)}, {&this->live_, sizeof(this->live_)}};
+    const bool ok = this->flash_.load(parts, 3);
+    memcpy(&this->meta_, meta, sizeof(Meta));
+    return ok;
+  }
+  void commit_() {
+    this->dirty_ = false;
+    uint32_t meta[2] = {0, 0};
+    memcpy(meta, &this->meta_, sizeof(Meta));
+    const FlashPair::Part parts[] = {{meta, sizeof(meta)}, {this->slot_, sizeof(this->slot_)}, {&this->live_, sizeof(this->live_)}};
+    if (FlashPair::usable() && !this->flash_.save(parts, 3))
+      ESP_LOGE("preset", "Writing the presets to flash failed");
+  }
+  void mark_dirty_(uint32_t now) {
+    if (!this->dirty_)
+      this->dirty_first_ = now;
+    this->dirty_last_ = now;
+    this->dirty_ = true;
+  }
+#endif
   void set_active_(int slot) {
     this->meta_.active = (int8_t) slot;
     this->save_meta_(false);  // loads: the periodic flush is enough
@@ -2156,9 +2387,18 @@ class PresetStore {
     controls().status->publish_state(s);
   }
 
-  PresetData slot_[MAX_PRESETS]{};
+  alignas(4) PresetData slot_[MAX_PRESETS]{};  // 4-byte aligned for the ESP8266's flash API
+#ifdef USE_ESP8266
+  FlashPair flash_;
+  alignas(4) PresetData live_{};  // the live settings as stored (live_record())
+  bool live_ok_{false};
+  bool dirty_{false};  // meta_ or live_ changed since the last write
+  uint32_t dirty_first_{0}, dirty_last_{0};
+#else
   esphome::ESPPreferenceObject pref_[MAX_PRESETS];
   esphome::ESPPreferenceObject pref_meta_;
+#endif
+  bool batch_{false};  // restore_defaults(): write once at the end
   Meta meta_{0, -1, {-1, -1, -1, -1}};
   const char *preset_opts_[MAX_PRESETS + 1]{};
   const char *sched_opts_[MAX_PRESETS + 1]{};
@@ -2201,7 +2441,7 @@ inline Zone zone(const char *name, int utc_h, int dst_utc_h, esphome::time::DSTR
 }
 inline Zone zone(const char *name, int utc_h) { return zone(name, utc_h, utc_h, {}, {}); }
 
-/// Same order as the Timezone select in ledclock.yaml.
+/// Same order as the Timezone select in common/ledclock-common.yaml.
 inline const Zone &timezone_preset(int i) {
   static const Zone ZONES[] = {
       zone("CET", 1, 2, mwd(3, 5, 0, 2), mwd(10, 5, 0, 3)),     // Madrid, Paris, Berlin
@@ -2231,23 +2471,48 @@ inline std::string apply_timezone(int i) {
 
 // =============================================================== NTP server
 
+/// The lwIP SNTP client ESPHome's sntp uses: ESP-IDF wraps it as esp_sntp_*, the ESP8266
+/// core has the plain lwIP names. Same client, same behaviour.
+namespace sntp_api {
+#ifdef USE_ESP32
+inline bool enabled() { return esp_sntp_enabled(); }
+inline void stop() { esp_sntp_stop(); }
+inline void init() { esp_sntp_init(); }
+inline void set_server_name(uint8_t i, const char *name) { esp_sntp_setservername(i, name); }
+inline const char *server_name(uint8_t i) { return esp_sntp_getservername(i); }
+inline const ip_addr_t *server(uint8_t i) { return esp_sntp_getserver(i); }
+inline uint8_t reachability(uint8_t i) { return esp_sntp_getreachability(i); }
+/// Monotonic microseconds since boot: the timer the system time is counted from.
+inline int64_t uptime_us() { return esp_timer_get_time(); }
+#else
+inline bool enabled() { return sntp_enabled(); }
+inline void stop() { sntp_stop(); }
+inline void init() { sntp_init(); }
+inline void set_server_name(uint8_t i, const char *name) { sntp_setservername(i, name); }
+inline const char *server_name(uint8_t i) { return sntp_getservername(i); }
+inline const ip_addr_t *server(uint8_t i) { return sntp_getserver(i); }
+inline uint8_t reachability(uint8_t i) { return sntp_getreachability(i); }
+inline int64_t uptime_us() { return (int64_t) micros64(); }
+#endif
+}  // namespace sntp_api
+
 /// Use `custom` as the first NTP server (the other configured servers stay as fallbacks);
 /// empty = back to the configured first server. Restarts SNTP, so it syncs right away.
-/// ESP-IDF keeps only a pointer to the name, so it lives in a static buffer.
+/// lwIP keeps only a pointer to the name, so it lives in a static buffer.
 inline const char *apply_ntp_server(const std::string &custom) {
   static char buf[64];
   static const char *configured = nullptr;
   if (configured == nullptr)
-    configured = esp_sntp_getservername(0);  // ESPHome's own (a string literal)
+    configured = sntp_api::server_name(0);  // ESPHome's own (a string literal)
   const char *name = configured;
   if (!custom.empty()) {
     snprintf(buf, sizeof(buf), "%s", custom.c_str());
     name = buf;
   }
-  if (esp_sntp_enabled())
-    esp_sntp_stop();
-  esp_sntp_setservername(0, name);
-  esp_sntp_init();
+  if (sntp_api::enabled())
+    sntp_api::stop();
+  sntp_api::set_server_name(0, name);
+  sntp_api::init();
   return name;
 }
 
@@ -2255,9 +2520,9 @@ inline const char *apply_ntp_server(const std::string &custom) {
 //
 // ESPHome's sntp syncs on its own every update_interval (15 min) and at "Sync time now"
 // (apply_ntp_server() restarts SNTP); both end in on_time_sync. Only a manual sync shows on
-// the face. ESP-IDF doesn't say how far a sync moved the clock, so it is measured: between
-// syncs the system time is the uptime timer plus a fixed offset (ESP-IDF steps it, never slews
-// it here), so the offset's change at a sync is the correction. The drift is averaged since the
+// the face. Neither ESP-IDF nor the ESP8266 core says how far a sync moved the clock, so it is
+// measured: between syncs the system time is the uptime timer (esp_timer / micros64) plus a fixed
+// offset (both step it, never slew it here), so the offset's change at a sync is the correction. The drift is averaged since the
 // first sync: NTP's own jitter (a few ms) would swamp it between two syncs minutes apart.
 
 enum ManualSyncShows { MSS_SCREEN, MSS_SPINNER, MSS_NOTHING };  // the "Manual sync shows" select
@@ -2265,9 +2530,9 @@ constexpr uint32_t MANUAL_SYNC_GIVE_UP_MS = 30000;
 
 class SyncWatch {
  public:
-  /// on_time_sync (main loop, after ESP-IDF has set the clock).
+  /// on_time_sync (main loop, after SNTP has set the clock).
   void on_sync() {
-    const int64_t mono = esp_timer_get_time(), offset = offset_us_();
+    const int64_t mono = sntp_api::uptime_us(), offset = offset_us_();
     this->first_ = this->syncs_ == 0;
     if (this->first_) {
       this->offset_first_ = offset;
@@ -2310,7 +2575,7 @@ class SyncWatch {
   static int64_t offset_us_() {
     struct timeval tv;
     gettimeofday(&tv, nullptr);
-    return (int64_t) tv.tv_sec * 1000000 + tv.tv_usec - esp_timer_get_time();
+    return (int64_t) tv.tv_sec * 1000000 + tv.tv_usec - sntp_api::uptime_us();
   }
   static constexpr int64_t DRIFT_MIN_US = 600000000;  // 10 min
   int64_t offset_{0}, offset_first_{0}, mono_first_{0};
@@ -2328,11 +2593,11 @@ inline SyncWatch &sync_watch() {
 /// The server that answered the last poll: "name (address)", "" if none has yet.
 inline std::string ntp_source() {
   for (uint8_t i = 0; i < SNTP_MAX_SERVERS; i++) {
-    const char *name = esp_sntp_getservername(i);
-    if (name == nullptr || !(esp_sntp_getreachability(i) & 1))
+    const char *name = sntp_api::server_name(i);
+    if (name == nullptr || !(sntp_api::reachability(i) & 1))
       continue;
     char ip[IPADDR_STRLEN_MAX];
-    ipaddr_ntoa_r(esp_sntp_getserver(i), ip, sizeof(ip));
+    ipaddr_ntoa_r(sntp_api::server(i), ip, sizeof(ip));
     return std::string(name) + " (" + ip + ")";
   }
   return "";
@@ -2362,7 +2627,7 @@ inline void draw(Frame &s, const uint8_t map[7], uint8_t g, Color c) {
 inline void render_alive(Frame &a, Frame &b, Color c) {
   a.clear();
   b.clear();
-  const uint32_t t = esphome::millis();
+  const uint32_t t = uptime_ms();
   const int s = (t / 1000) % 60, tenths = (t / 100) % 10;
   draw(a, HOUR_TENS, DIGIT[s / 10], c);
   draw(a, HOUR_ONES, DIGIT[s % 10], c);
@@ -2384,7 +2649,7 @@ inline void render_alive(Frame &a, Frame &b, Color c) {
 /// blue. A row left in the previous colour is hung; an LED in a different colour is a glitch.
 inline void render_colours(Frame &a, Frame &b, uint8_t level) {
   static const Color SEQ[4] = {Color(255, 255, 255), Color(255, 0, 0), Color(0, 255, 0), Color(0, 0, 255)};
-  const Color &base = SEQ[(esphome::millis() / 1000) % 4];
+  const Color &base = SEQ[(uptime_ms() / 1000) % 4];
   const Color c(base.r * level / 255, base.g * level / 255, base.b * level / 255);
   for (int i = 0; i < a.size(); i++)
     a[i] = c;

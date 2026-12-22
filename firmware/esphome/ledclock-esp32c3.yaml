@@ -1,0 +1,78 @@
+# LED clock on an ESP32-C3 (our clock: a C3 "Super Mini", 4 MB flash, native USB).
+# Everything else, the same on every board, is in common/ledclock-common.yaml (+ ledclock.h,
+# editor.js). See README.md.
+#
+# LED chains joined in pairs with a jumper each, so 2 data lines drive all 4, with
+# ESPHome's own drivers (no LED driver code of ours): chain A on i2s_clockless_led_strip
+# (DMA), chain B on esp32_rmt_led_strip (docs/08-led-flicker.md):
+#   chain A, GPIO10: R6 (hours, PM, weekdays; 36) -> jumper Mon DOUT -> R1 (minutes; 32)
+#   chain B, GPIO5:  R2 (date row; 25)            -> jumper 8B DOUT  -> R11 (temperature; 20)
+# Wiring: docs/06-led-conversion.md.
+#
+# Flash: esphome run ledclock-esp32c3.yaml --device <ip>   (first time: --device /dev/ttyACM0)
+# After an OTA update, leave it powered ~1 min (boot validation) before power-cycling.
+
+substitutions:
+  # The node name: keep it, or Home Assistant sees a new device and the saved settings and
+  # presets are gone. Actions: esphome.ledclock_*.
+  name: ledclock
+  friendly_name: LED clock
+  ha_name: ledclock   # name with "_" for "-": the countdown event, esphome.ledclock_countdown_done
+  # Avoid strapping pins 2/8/9, GPIO21 (U0TXD, boot log) and GPIO0-4 (the
+  # only ADC1 pins: reserved for the NTC + light sensor).
+  pin_a: GPIO10     # -> R6 pad, LED side (chain A)
+  pin_b: GPIO5      # -> R2 pad, LED side (chain B)
+  # Our unit only (docs/our-build.md): the temperature hundreds "1" (5B, 5C =
+  # R11 #0/#1) is removed, so chain B is 2 LEDs short. Intact board: "0" and "45".
+  temp_hundreds_removed: "2"
+  chain_b_leds: "43"
+
+packages:
+  clock: !include common/ledclock-common.yaml
+
+esp32:
+  board: esp32-c3-devkitm-1
+  variant: esp32c3
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      # ESP-IDF's default is 1: the second and third NTP servers were silently ignored.
+      CONFIG_LWIP_SNTP_MAX_SERVERS: "3"
+      # Keep the RMT refill interrupt running while flash is written (NVS saves, OTA).
+      CONFIG_RMT_TX_ISR_CACHE_SAFE: y
+
+logger:
+  hardware_uart: USB_SERIAL_JTAG
+
+output:
+  # Spare pins, held low: on our unit they carried R1/R11 data in an earlier wiring.
+  - {platform: gpio, id: spare_6, pin: GPIO6}
+  - {platform: gpio, id: spare_7, pin: GPIO7}
+
+light:
+  # The LED chains: ESPHome's own drivers. Internal, on but black (no boot flash);
+  # the 20 ms interval (common file) draws into them. Current-limited for the 2 A supply.
+  # Chain A on I2S + DMA: no refill interrupt per LED, so it can't flicker from a late one
+  # (docs/08-led-flicker.md). The C3 has one I2S port, so only one chain can use it.
+  - platform: i2s_clockless_led_strip
+    id: strip_a
+    name: Chain A (R6 + R1)
+    internal: true
+    pin: ${pin_a}
+    num_leds: 68
+    channel_colors: GRB
+    default_transition_length: 0s
+    initial_state: {state: true, red: 0%, green: 0%, blue: 0%}
+    power_estimation: {max_current_ma: 900}
+  - platform: esp32_rmt_led_strip
+    id: strip_b
+    name: Chain B (R2 + R11)
+    internal: true
+    pin: ${pin_b}
+    num_leds: ${chain_b_leds}   # 25 date row + 20 temperature row (minus removed LEDs)
+    chipset: WS2812
+    channel_colors: GRB
+    rmt_symbols: 96       # the only RMT TX channel, blocks 0-1: 67 µs per refill; blocks 2-3 free for IR
+    default_transition_length: 0s
+    initial_state: {state: true, red: 0%, green: 0%, blue: 0%}
+    power_estimation: {max_current_ma: 500}

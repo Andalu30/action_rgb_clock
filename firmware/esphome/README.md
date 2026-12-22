@@ -1,13 +1,21 @@
 # ESPHome firmware
 
-ESPHome firmware for the clock on an **ESP32-C3** (tested on a C3 "Super Mini": ESP32-C3FH4, 4 MB flash, native USB). Tested with **ESPHome 2026.11.1**, ESP-IDF framework.
+ESPHome firmware for the clock, tested with **ESPHome 2026.11.1**. One shared configuration, and a small file per board:
+
+| Board | File | Node name | Status |
+|---|---|---|---|
+| **ESP32-C3** (C3 "Super Mini": ESP32-C3FH4, 4 MB flash, native USB), ESP-IDF | [`ledclock-esp32c3.yaml`](ledclock-esp32c3.yaml) | `ledclock` | ✅ our clock |
+| **ESP8266** (Wemos D1 mini, 4 MB flash), Arduino | [`ledclock-esp8266.yaml`](ledclock-esp8266.yaml) | `ledclock-2` | 🔧 builds; not yet tried on a clock ([ESP8266](#esp8266)) |
 
 | File | What |
 |---|---|
-| [`ledclock.yaml`](ledclock.yaml) | Entities, Home Assistant actions, the 20 ms display loop |
-| [`ledclock.h`](ledclock.h) | Display engine: LED map, 7-segment font, screen renderer, animations, effects, presets + schedule, timezones, test patterns |
+| `ledclock-<board>.yaml` | The board: platform, logger, the two LED strips (`strip_a`, `strip_b`) and their pins and current limits, node name, which LEDs the unit is missing. **Build this one.** |
+| [`common/ledclock-common.yaml`](common/ledclock-common.yaml) | Everything else, the same on every board: entities, Home Assistant actions, Wi-Fi/API/OTA/web server, NTP, the 20 ms display loop. Pulled in by the board file (`packages:`), not built on its own |
+| [`ledclock.h`](ledclock.h) | Display engine: LED map, 7-segment font, screen renderer, animations, effects, presets + schedule, timezones, test patterns. Board differences are marked `USE_ESP32` / `USE_ESP8266` |
 | [`editor.js`](editor.js) | The [editor page](#editor-page), served by the clock (`web_server: js_include`) |
 | `secrets.yaml.example` | Copy to `secrets.yaml` (git-ignored) |
+
+**Which file to edit:** pins, LED driver, number of LEDs, node name, logger, platform options: the board file. Anything you see on the clock or in Home Assistant (entities, actions, the display loop): the common file or `ledclock.h`, and it changes on every board. A new board: copy the nearest board file, keep the ids `strip_a` and `strip_b`, give it its own `name`.
 
 ## Build and flash
 
@@ -15,23 +23,53 @@ ESPHome firmware for the clock on an **ESP32-C3** (tested on a C3 "Super Mini": 
 python3 -m venv ../../.venv && . ../../.venv/bin/activate   # once; the repo ignores .venv/
 pip install -r requirements.txt           # ESPHome, the tested version
 cp secrets.yaml.example secrets.yaml      # fill in Wi-Fi + passwords
-esphome run ledclock.yaml --device /dev/ttyACM0   # first time: USB
-esphome run ledclock.yaml --device <ip>          # then: Wi-Fi (OTA)
-esphome logs ledclock.yaml --device <ip>         # live log
+
+# ESP32-C3 (our clock)
+esphome run ledclock-esp32c3.yaml --device /dev/ttyACM0   # first time: USB
+esphome run ledclock-esp32c3.yaml --device <ip>          # then: Wi-Fi (OTA)
+esphome logs ledclock-esp32c3.yaml --device <ip>         # live log
+
+# ESP8266 (D1 mini)
+esphome run ledclock-esp8266.yaml --device /dev/ttyUSB0  # first time: USB
+esphome run ledclock-esp8266.yaml --device <ip>          # then: Wi-Fi (OTA)
 ```
 
-On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` (ours is missing two LEDs, see [our build](../../docs/our-build.md)).
+`esphome compile ledclock-<board>.yaml` only builds. The first ESP8266 build downloads its toolchain (much smaller than ESP-IDF).
 
-**CI** ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) runs on every pull request and push to `main`: `esphome config` and `esphome compile` with the version in `requirements.txt` and the example secrets, failing on any compiler warning in `ledclock.h` or the YAML lambdas, plus `node --check editor.js`. To bump ESPHome, change `requirements.txt` and let CI build it.
+Missing LEDs: our C3 unit lacks the temperature hundreds "1", so its file has `temp_hundreds_removed: "2"` and `chain_b_leds: "43"` ([our build](../../docs/our-build.md)); an intact board (the ESP8266 file's default) has `"0"` and `"45"`.
+
+The C3 file used to be `ledclock.yaml`. The node name (`ledclock`), entity names and saved settings are unchanged, so the clock updates over OTA as before, presets included.
+
+**CI** ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) runs on every pull request and push to `main`: for each board file, `esphome config` and `esphome compile` with the version in `requirements.txt` and the example secrets, failing on any compiler warning in `ledclock.h` or the YAML lambdas; plus `node --check editor.js`. To bump ESPHome, change `requirements.txt` and let CI build it.
 
 **Gotchas**
 
-- **OTA rollback:** after an update over Wi-Fi, leave the clock powered **~1 minute** until the log says `Boot seems successful`. A reset before that makes the bootloader roll back to the previous firmware.
-- **Don't flood the web server:** dozens of requests a second (a script, a scanner) can starve the main loop until the watchdog resets the clock ([docs/08](../../docs/08-led-flicker.md#side-finding-a-flood-of-web-requests-resets-the-clock)). The editor (2 a second) and Home Assistant are fine.
-- **Two 5 V sources:** the C3 is powered from the clock's 5 V. Don't plug its USB in at the same time unless the board has a diode on VBUS.
-- **Pins:** keep LED data off the strapping pins (GPIO2/8/9) and GPIO21 (boot log). GPIO0–4 are the only ADC pins usable with Wi-Fi on: reserved for the NTC and light sensor.
-- **Time:** ESPHome 2026 doesn't set libc's `TZ` on the ESP32, so `localtime()` returns UTC. Use ESPHome's `epoch_to_local_tm()` with `get_global_tz()` (as `ledclock.h` does).
+- **OTA rollback (ESP32-C3):** after an update over Wi-Fi, leave the clock powered **~1 minute** until the log says `Boot seems successful`. A reset before that makes the bootloader roll back to the previous firmware.
+- **Don't flood the web server:** dozens of requests a second (a script, a scanner) can starve the main loop until the watchdog resets the clock ([docs/08](../../docs/08-led-flicker.md#side-finding-a-flood-of-web-requests-resets-the-clock)). The editor (2 a second) and Home Assistant are fine. Seen on the C3; expect the same or worse on the ESP8266.
+- **Two 5 V sources:** the ESP board is powered from the clock's 5 V. Don't plug its USB in at the same time unless the board has a diode on VBUS.
+- **C3 pins:** keep LED data off the strapping pins (GPIO2/8/9) and GPIO21 (boot log). GPIO0–4 are the only ADC pins usable with Wi-Fi on: reserved for the NTC and light sensor.
+- **Time:** ESPHome 2026 doesn't set libc's `TZ` on the ESP32, so `localtime()` returns UTC. Use ESPHome's `epoch_to_local_tm()` with `get_global_tz()` (as `ledclock.h` does, on every board).
 - The editor may flag `!secret` / `!lambda` as unknown YAML tags; ESPHome handles them fine.
+
+## ESP8266
+
+For a second clock on a **Wemos D1 mini** (4 MB). Same wiring idea as the C3: the chains joined in pairs by 2 jumpers, 2 data wires. It builds; it hasn't run on a clock yet.
+
+| From | To | Driver (`neopixelbus`) |
+|---|---|---|
+| GPIO3 (RX, pin "RX") | R6 pad, LED side (chain A) | `esp8266_dma`: I2S DMA, only on GPIO3 |
+| GPIO2 (pin "D4") | R2 pad, LED side (chain B) | `esp8266_uart` bus 1: UART1 TX, only on GPIO2 |
+| 5V / G | `POWER/+` / GND | as on the C3 |
+
+Both are the ESP8266's hardware ways to send WS2812 data: no CPU timing, so Wi-Fi interrupts can't garble a frame (bit-bang on other pins would). Wiring and the jumpers: [docs/06](../../docs/06-led-conversion.md#esp8266-wemos-d1-mini).
+
+- **GPIO3** is also the USB serial chip's TX line (through a resistor on the D1 mini). Logs still go out on GPIO1 (`logger: hardware_uart: UART0`); nothing can be typed in, which ESPHome doesn't need. While flashing over USB, chain A shows noise.
+- **GPIO2** is a strapping pin (must be high at boot: the D1 mini pulls it up, and an LED input doesn't pull it down) and carries the board's blue LED, which flickers with the data. The logger must not use UART1.
+- **Saved settings:** ESPHome keeps an ESP8266's saved settings in 512 bytes of flash in all (`restore_from_flash: true`), far less than this firmware's (presets alone: 16 × 148 bytes). So on the ESP8266 the presets, the schedule, the active preset and the live settings a preset covers (layout, behaviour, colour choices, effect, custom text, drawn segments) go into **two flash sectors of the clock's own** (1 MB into the flash, between the firmware and where an OTA update is staged; written alternately, so a power cut loses at most the last change). The live settings are written 5 s after the last change (at most a minute later). The rest (lights, timezone, the clock-wide settings) is ESPHome's as usual; the boot log says how full that store is. Not kept across a reboot: the **Message** text.
+- **RAM and speed:** about 80 KB of RAM for everything, and an 80 MHz CPU without floating point. The **Free heap**, **Largest free block** and **Loop time** sensors (Diagnostics, ESP8266 only) show how it copes; watch them with the editor open and an animated effect on.
+- **No OTA rollback** as on the C3: a firmware that boots but misbehaves stays until the next upload (ESPHome's safe mode still catches boot loops).
+
+Everything else (editor and live preview, time-sync diagnostics, presets, effects, Home Assistant actions) is the same code on both boards.
 
 ## Modes
 
@@ -81,7 +119,7 @@ The clock syncs with NTP on its own every 15 minutes (ESPHome's `sntp`, three se
 
 - **Sync time now** (Clock group, and the editor's Clock card) asks the server at once. **Manual sync shows** what it looks like: *Syncing screen* (as at boot: `--:--`, `ntp`, the spinner), *Spinner* (only the spinner on the top right; the time stays), or *Nothing*. It shows for at least **Sync display for** seconds (default 3) and until the sync arrives; with no answer in 30 s, `FAIL` on the big digits for 3 s. Handy for testing what boot looks like without rebooting.
 - **What a sync did**, as diagnostic entities (and a line in the editor): **Last time sync**; **Time source**, the server that answered and its address (pool names resolve to a different server now and then); **Time correction**, how far the last sync moved the clock in ms (> 0: it was behind; unknown after the first sync since boot, which sets the clock from scratch); **Clock drift**, how fast or slow the clock runs between syncs, in ppm, averaged since the first sync (known after 10 minutes, steadier the longer it runs; 11.6 ppm = 1 s a day). ESP-IDF doesn't report the correction: the clock measures it (between syncs, system time = uptime timer + a fixed offset; a sync changes the offset by exactly the correction).
-- ESP-IDF's default is **one** NTP server: the YAML raises `CONFIG_LWIP_SNTP_MAX_SERVERS` to 3, or the second and third servers would be silently ignored.
+- ESP-IDF's default is **one** NTP server: the C3 board file raises `CONFIG_LWIP_SNTP_MAX_SERVERS` to 3, or the second and third servers would be silently ignored. The ESP8266 core already has 3.
 
 ## Editor page
 
@@ -95,7 +133,7 @@ Settings go through the entities' REST API and event stream, the same as the sto
 
 ## Presets
 
-Like WLED: the entities hold the live settings, and a preset is a saved copy of them. Up to 16, kept in flash (one entry per preset, so saving one rewrites only that one). Names up to 47 bytes (an accented letter takes 2): a longer name is refused by the Preset name entity, which then keeps the old name, so check it before pressing Save.
+Like WLED: the entities hold the live settings, and a preset is a saved copy of them. Up to 16, kept in flash (ESP32: one entry per preset, so saving one rewrites only that one; ESP8266: [its own two sectors](#esp8266)). Names up to 47 bytes (an accented letter takes 2): a longer name is refused by the Preset name entity, which then keeps the old name, so check it before pressing Save.
 
 - **Load:** pick it in the **Preset** select. Its settings are applied to the entities, and its name goes into **Preset name**.
 - **Change anything** a preset covers and the select shows **Custom** (the clock remembers which preset you started from).
@@ -184,6 +222,8 @@ Settings are saved and survive reboots, except Mode and the test controls.
 
 ### Home Assistant actions
 
+Home Assistant names them after the node name, with `_` for `-`: `esphome.ledclock_…` for the C3 (`ledclock`), `esphome.ledclock_2_…` for the ESP8266 (`ledclock-2`). The countdown event follows the board file's `ha_name` the same way (`esphome.ledclock_2_countdown_done`). Below: the C3's names.
+
 | Action | What |
 |---|---|
 | `esphome.ledclock_show_message` (`message`, `seconds`) | Text on the big digits for `seconds` (at least one full scroll; 0 = just that); the rest of the face stays |
@@ -223,7 +263,7 @@ The alarm icons, Preset, Effect and Display light are ordinary entities, so auto
 
 ## ESPHome Device Builder (dashboard)
 
-The firmware is **three files** (`ledclock.yaml`, `ledclock.h`, `editor.js`), so the Device Builder (the ESPHome dashboard) needs all three. Adding them doesn't build or flash anything: the device just appears in the list.
+The firmware is **five files**: the board file, `common/ledclock-common.yaml`, `ledclock.h` and `editor.js` (and, for a second board, its own board file), so the Device Builder (the ESPHome dashboard) needs all of them, in the same layout: `common/` as a subfolder of the config folder. Adding them doesn't build or flash anything: the device just appears in the list. The dashboard lists only the top-level files as devices, so the common file in `common/` doesn't show up as a broken one.
 
 ### What changes on the server
 
@@ -231,18 +271,20 @@ All in the dashboard's config folder (`/config` in the Docker image):
 
 | File | Change |
 |---|---|
-| `ledclock.yaml` | **new**: the repo file, plus the local edits below |
-| `ledclock.h` | **new**: the repo file, unchanged (the YAML includes it by relative path; it doesn't show as a device) |
-| `editor.js` | **new**: the repo file, unchanged (`web_server: js_include` reads it at build time) |
+| `ledclock.yaml` | the C3 clock's device: **its content is now `ledclock-esp32c3.yaml`**, plus your local edits. Keep the dashboard's file name: it is the device entry the dashboard already has (a second file with the same node name would be a duplicate) |
+| `ledclock-2.yaml` | only for an ESP8266 clock: `ledclock-esp8266.yaml`, plus your local edits |
+| `common/ledclock-common.yaml` | **new**: the repo file, unchanged (the board files include it by relative path, `common/…`) |
+| `ledclock.h` | the repo file, unchanged (the common file includes it; the path is relative to the board file, so it stays next to it) |
+| `editor.js` | the repo file, unchanged (`web_server: js_include` reads it at build time; same path rule) |
 | `secrets.yaml` | only if a key the YAML uses is **missing**: appended at the end, under a `# ledclock` comment. Existing keys are never changed or removed |
 
 Nothing else is touched. The device shows as *pending changes* (the dashboard has never built it) while the clock keeps running the firmware it has. Pressing **Install** builds with the dashboard's ESPHome version and flashes over OTA.
 
 ### How
 
-**By hand:** copy the three files into the dashboard's config folder (the container's mounted config volume, or Home Assistant's Samba / File editor add-on for the add-on version), make the edits, add any missing secrets, then open the device in the dashboard and **Validate**.
+**By hand:** copy the files into the dashboard's config folder (the container's mounted config volume, or Home Assistant's Samba / File editor add-on for the add-on version), creating `common/` for the common file, make the edits, add any missing secrets, then open the device in the dashboard and **Validate**.
 
-**Scripted** (how we did it): the Device Builder's web UI talks to the server over a **websocket at `ws://<dashboard>:6052/ws`**. It's an internal, undocumented API (found by reading the dashboard's frontend; tested with ESPHome 2026.11.1, Device Builder 1.28.1), so it may change.
+**Scripted** (how we did it, before the files were split): the Device Builder's web UI talks to the server over a **websocket at `ws://<dashboard>:6052/ws`**. It's an internal, undocumented API (found by reading the dashboard's frontend; tested with ESPHome 2026.11.1, Device Builder 1.28.1), so it may change.
 
 - The server sends a hello message first. Each request is JSON: `{"command": "...", "message_id": "1", "args": {...}}`.
 - A reply has the same `message_id` and either a `result` or an `error_code` (e.g. `not_found`). Long-running commands stream `event` messages (`output` lines) and end with an `event` of `result`.
@@ -257,21 +299,21 @@ Nothing else is touched. The device shows as *pending changes* (the dashboard ha
 
 The steps:
 
-1. `devices/get_config ledclock.yaml` must say `not_found` (first upload), so nothing gets overwritten by accident.
+1. `devices/get_config` for each file: `ledclock.yaml` exists (keep a copy); the others say `not_found` on the first upload, so nothing gets overwritten by accident.
 2. `config/get_secrets`: which keys exist. For a missing one, read `secrets.yaml`, keep a backup, append the key, write it back, and check the original content is still intact at the top.
-3. `devices/update_config` for `ledclock.h` and `editor.js`, then `ledclock.yaml` (with the local edits); read each back and compare.
+3. `devices/update_config` for `ledclock.h`, `editor.js` and `common/ledclock-common.yaml`, then `ledclock.yaml` (the board file with the local edits); read each back and compare. A path with `common/` in `configuration` is untested: if the server refuses it, create the folder and file by hand.
 4. `devices/validate ledclock.yaml`: expect `Configuration is valid!`.
 
-**Updating** (a newer repo version): the same, except step 1 reads the three files already there and keeps a copy. The dashboard's `ledclock.yaml` must be the previous repo version plus the local edits, so nothing changed on the dashboard is lost; then upload, read back, validate. Files the new version no longer uses stay until deleted by hand.
+**Updating** (a newer repo version): the same, except step 1 reads the files already there and keeps a copy. The dashboard's `ledclock.yaml` must be the previous repo board file plus the local edits, so nothing changed on the dashboard is lost; then upload, read back, validate. Files the new version no longer uses stay until deleted by hand.
 
 ## How it works
 
-- **LED chains:** joined in pairs by one jumper each, so 2 data lines drive all 4, with ESPHome's own drivers and no LED driver code of ours: chain A = R6 → Mon DOUT jumper → R1 (68 LEDs, GPIO10) on `i2s_clockless_led_strip` (I2S + DMA); chain B = R2 → 8B DOUT jumper → R11 (45 LEDs, GPIO5) on `esp32_rmt_led_strip` (`rmt_symbols: 96`). Both on RMT with small buffers flickered under Wi-Fi load: [docs/08](../../docs/08-led-flicker.md). Wiring: [docs/06](../../docs/06-led-conversion.md).
+- **LED chains:** joined in pairs by one jumper each, so two hardware LED outputs drive all 4, with no LED driver code of ours: chain A = R6 → Mon DOUT jumper → R1 (68 LEDs; C3 GPIO10, ESP8266 GPIO3); chain B = R2 → 8B DOUT jumper → R11 (45 LEDs; C3 GPIO5, ESP8266 GPIO2). C3: chain A on `i2s_clockless_led_strip` (I2S + DMA), chain B on `esp32_rmt_led_strip` (`rmt_symbols: 96`); both on RMT with small buffers flickered under Wi-Fi load ([docs/08](../../docs/08-led-flicker.md)). ESP8266: `neopixelbus` (DMA, UART1). The engine only sees two ESPHome addressable lights, `strip_a` and `strip_b`, from the board file. Wiring: [docs/06](../../docs/06-led-conversion.md).
 - **Display loop** (20 ms `interval`): the layers draw into a *canvas* that records, per LED, what lit it (a *paint*: an area, an icon, the drawing, an overlay) → `Animator::roll()` redraws changing digits half-moved → `colourise()` turns each paint into a colour (area colour mode, effect at the LED's x, y) → `Animator::fade()` ramps digit LEDs in and out → `show()` copies the two frames to the strips; `face_string()` answers the editor's `GET /face`, only while an editor asks. Test patterns draw straight into the frames. Architecture and compatibility rules: [docs/07](../../docs/07-display-architecture.md).
-- **Presets:** `PresetStore` in `ledclock.h`. A preset is a 148-byte struct (`PresetData`) saved with ESPHome's preferences API, one entry per slot; new settings go into its spare bytes, where 0 keeps the old meaning, so saved presets survive firmware updates. The Preset and schedule selects get their options at runtime from the saved names.
+- **Presets:** `PresetStore` in `ledclock.h`. A preset is a 148-byte struct (`PresetData`); new settings go into its spare bytes, where 0 keeps the old meaning, so saved presets survive firmware updates. ESP32: saved with ESPHome's preferences API, one entry per slot. ESP8266: all slots, the schedule and the live settings in one image, in two flash sectors of our own (`FlashPair`). The Preset and schedule selects get their options at runtime from the saved names.
 - **Text:** a best-effort 7-segment font (`glyph()`): digits, letters (some only in one case: `b d n r t`), `- _ = ' " ? ° ( ) /`; `.` shows as a low bar. Fields: big digits 4 characters, date row 3, small row 2; longer text scrolls.
 - **Brightness:** limited by `power_estimation` (900 + 500 mA), not by a colour cap (a `color_correct` cap is applied before gamma and ends up far too dim).
-- **Our unit:** two LEDs are missing (the temperature "1"), set with `temp_hundreds_removed: "2"` and `chain_b_leds: "43"`; `show_skipping()` leaves them out. GPIO6/GPIO7 are held low as spare pins (they carried minutes/temperature data in an earlier wiring); harmless on any build.
+- **Our unit:** two LEDs are missing (the temperature "1"), set with `temp_hundreds_removed: "2"` and `chain_b_leds: "43"` in its board file; `show_skipping()` leaves them out. Its board file also holds GPIO6/GPIO7 low as spare pins (they carried minutes/temperature data in an earlier wiring).
 
 ## Ideas
 
