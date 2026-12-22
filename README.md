@@ -7,22 +7,38 @@ Reverse-engineering the **Action "RGB Digital Wall Clock"** (item 108779 / 32243
 1. **An NTP clock**: always right, DST included, no buttons to fiddle with.
 2. **Using everything it has**: 113 individually addressable RGB LEDs, the temperature sensor, the ambient light sensor, the IR remote, 4 buttons and the buzzer.
 
+## Standing on ThinkPadNL's shoulders
+
+This project exists because [ThinkPadNL](https://github.com/ThinkPadNL) got there first. He bought the same clock, opened it up, worked out how the display is driven, turned it into an ESPHome clock and published it in October 2026: **[ThinkPadNL/ActionLEDClock](https://github.com/ThinkPadNL/ActionLEDClock)**. That is the original, worked out by hand. If you're here for this clock, read his README first, and give it a star while you're there.
+
+What we owe him:
+
+- **The way in.** The screws are hidden under the front-plate sticker.
+- **The call on the MCU.** The M9F6820 is obscure, so he left it alone and reverse-engineered the display instead. Everything here follows from that decision.
+- **The display itself.** With a logic analyser on the lines between the MCU and the LEDs, he found WS2812 LEDs, not a multiplexed display, in four separate chains: R6 (36 LEDs), R1 (32), R2 (25) and R11 (20).
+- **Where to cut.** Desolder R6, R1, R2 and R11 and the chains are yours.
+- **The LED map.** He lit every LED one at a time with an Arduino sketch and wrote down which segment or icon it is. Our map started from his and only needed one fix (two hour segments swapped, see [02](docs/02-prior-art.md)).
+- **Proof that 3.3 V data is enough.** His D1 Mini drives the LEDs directly, below the WS2812 spec on paper, and it works.
+- **Proof that it can be done at all**, with a cheap board and ESPHome.
+
+His repository has no licence, so we didn't copy his code: the firmware here is our own. We checked his findings on our unit before building on them ([04](docs/04-options.md)), and they held up. What this repo adds is mostly software on top (presets, colours, effects, an editor) and, still to come, the clock's own sensors and buttons. The hard part, finding out how the thing works, he had already done. More in [02 the original](docs/02-prior-art.md).
+
 ## Status
 
 | Item | Status | Details |
 |---|---|---|
 | USB data | ❌ power-only (6-pin USB-C, no D+/D−) | [01](docs/01-usb-investigation.md) |
-| Prior art | ✅ [ThinkPadNL/ActionLEDClock](https://github.com/ThinkPadNL/ActionLEDClock) converted the same clock (ESP8266) | [02](docs/02-prior-art.md) |
+| Prior art | ✅ [ThinkPadNL/ActionLEDClock](https://github.com/ThinkPadNL/ActionLEDClock) converted the same clock first, by hand (ESP8266); this builds on it | [credit](#standing-on-thinkpadnls-shoulders) · [02](docs/02-prior-art.md) |
 | Original MCU | ✅ M9F6820 (MassesChip, PIC18-derived), bypassed | [03](docs/03-mcu-m9f6820.md) |
 | Disassembly | ✅ 8 front-cover screws under the sticker + 8 PCB screws | [05](docs/05-disassembly.md) |
 | LEDs | ✅ 4 WS2812 chains (36 + 32 + 25 + 20), map verified | [hardware](hardware/README.md#led-chains) |
 | ESP32-C3 driving all LEDs | ✅ ESPHome's own `esp32_rmt_led_strip`, chains joined in pairs by 2 jumpers | [06](docs/06-led-conversion.md) |
-| Clock firmware | ✅ Layered display: presets you save and load (like WLED; 7 built in) with a daily schedule, segment-level control (raw segments, drawn segments, icon modes), colour per area and per icon (each colon dot can follow the digits or the icons), simulated milliseconds, a spinner while syncing (and on demand, with time-sync diagnostics), 14 position-aware effects, messages on any area from Home Assistant, an editor page with a live preview, animations, alternate views, countdown, scrolling text, effects, timezones, calm (low-flicker) refresh, Home Assistant actions; separate test mode | [firmware](firmware/esphome/README.md) |
+| Clock firmware | ✅ Layered display: presets you save and load (like WLED; 7 built in) with a daily schedule, segment-level control (raw segments, drawn segments, icon modes), colour per area and per icon (each colon dot can follow the digits or the icons), simulated milliseconds, a spinner while syncing (and on demand, with time-sync diagnostics), 14 position-aware effects, messages on any area from Home Assistant, an editor page with a live preview, animations, alternate views, countdown, scrolling text, timezones, calm (low-flicker) refresh, Home Assistant actions; separate test mode | [firmware](firmware/esphome/README.md) |
 | Temperature, light sensor, IR, buttons, buzzer | 🔍 found on the PCB; pins still to trace | [hardware](hardware/README.md#peripherals-status) |
 
 ## Docs
 
-- **Research**, in order: [01 USB](docs/01-usb-investigation.md) · [02 prior art](docs/02-prior-art.md) · [03 MCU](docs/03-mcu-m9f6820.md) · [04 options](docs/04-options.md) · [05 disassembly](docs/05-disassembly.md) · [hardware reference](hardware/README.md)
+- **Research**, in order: [01 USB](docs/01-usb-investigation.md) · [02 ThinkPadNL's original](docs/02-prior-art.md) · [03 MCU](docs/03-mcu-m9f6820.md) · [04 options](docs/04-options.md) · [05 disassembly](docs/05-disassembly.md) · [hardware reference](hardware/README.md)
 - **How to convert it:** [06 LED conversion](docs/06-led-conversion.md) (wiring, jumpers, checks, testing) · [firmware](firmware/esphome/README.md) · [07 display architecture](docs/07-display-architecture.md)
 - **Our build:** [quirks of our unit and the detours we took](docs/our-build.md). Kept separate so the guide stays the clean path.
 
@@ -58,7 +74,7 @@ On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` in 
 ```
 docs/
   01-usb-investigation.md   does the USB carry data? (no)
-  02-prior-art.md           existing ESPHome conversion of this exact clock
+  02-prior-art.md           ThinkPadNL's original conversion, which this builds on
   03-mcu-m9f6820.md         the original MCU: specs, pinout, can we reflash it?
   04-options.md             prior-art claims checked, options, board decision
   05-disassembly.md         opening it up
@@ -93,6 +109,8 @@ tools/
 
 ## How this was made
 
-This project was researched, written and coded with an AI assistant (Claude, by Anthropic). The assistant dug through datasheets and the prior art, wrote these docs and the ESPHome firmware, and proposed the tests. Everything on the real hardware was done by hand and checked on the clock itself: the USB tests, opening it up, the photos, desoldering, wiring and jumpers, multimeter work, and flashing and judging every firmware build.
+To be honest about it: this repo is AI slop. Good slop, I'd like to think, but slop, and built on a person's hand-made work ([ThinkPadNL's](#standing-on-thinkpadnls-shoulders)).
 
-Not every idea worked. Several of the assistant's theories and custom drivers turned out to be wrong turns; the actual fault was a missing ground. That story is written up honestly in [our build](docs/our-build.md). Treat the analysis here as a carefully checked lab notebook, not as gospel, and verify on your own unit.
+An AI assistant (Claude, by Anthropic) did the research and the writing. It read the datasheets and ThinkPadNL's README, wrote these docs and all of the firmware, and proposed the tests. I did the hands-on part: the USB tests, opening the clock, the photos, desoldering, wiring and jumpers, the multimeter work, and flashing and judging every build on the real clock. Nothing counted as working until it ran on the clock and looked right.
+
+The AI was wrong plenty of times. Several of its theories, and the custom LED drivers it wrote, went nowhere; the actual fault was a missing ground, found with a continuity check. That story is in [our build](docs/our-build.md). Treat the analysis here as a lab notebook, not gospel, and check things on your own unit. If you want to see how this clock was worked out by a person with a logic analyser and some patience, [ThinkPadNL's README](https://github.com/ThinkPadNL/ActionLEDClock) is the one to read.

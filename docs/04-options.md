@@ -1,17 +1,19 @@
-# 04 — Prior-art claims and our options
+# 04 — ThinkPadNL's findings, checked, and our options
 
-## Prior-art claims, checked
+## ThinkPadNL's findings, checked on our unit
 
-| Claim (ThinkPadNL) | Verdict | Notes |
+Everything below comes from [ThinkPadNL's README](https://github.com/ThinkPadNL/ActionLEDClock) ([02](02-prior-art.md)). We checked it on our own clock before building on it, as you should with any finding from a single unit. Where we could check it, it held up.
+
+| Finding (ThinkPadNL) | On our unit | Notes |
 |---|---|---|
 | Opens by lifting the front sticker → screws | ✅ confirmed | 8 screws under the sticker. See [05](05-disassembly.md). |
-| MCU M9F6820 is obscure, no usable dev environment | ⚠️ half true | Public Chinese datasheet + demos exist; tooling is closed/Windows/Chinese. See [03](03-mcu-m9f6820.md). |
-| Display is WS2812, not multiplexed | ✅ credible | Logic-analyser evidence, matches our colour test, and the MCU has a hardware WS2812 mode. |
+| MCU M9F6820 is obscure; a usable dev environment is hard to find | ✅ fair | A Chinese datasheet and demos are public, but the tooling is closed, Windows-only and in Chinese. See [03](03-mcu-m9f6820.md). |
+| Display is WS2812, not multiplexed | ✅ confirmed | His logic-analyser captures, our colour test, and the MCU has a hardware WS2812 mode. |
 | 4 chains (36/32/25/20) behind R6/R1/R2/R11 | ✅ confirmed | Verified on our board, LED map included. |
-| ESP8266 3.3 V drives the chains through the original resistors | ✅ works | Out of WS2812 spec (VIH 0.7·VDD = 3.5 V), but fine in practice. Our 3.3 V data works too, without resistors. See [06](06-led-conversion.md). |
-| "2× AAA also seems possible (didn't try)" | ❌ misleading | The batteries almost certainly only keep the MCU's 32 kHz RTC alive. LEDs + ESP on AAA = hours, not days. |
-| Temperature shown | ⚠️ not from the clock | Theirs comes from Home Assistant; the onboard sensor is unused. |
-| Single colour for whole display | — | A limitation of their firmware, not the hardware. |
+| ESP8266 3.3 V drives the chains | ✅ works | Below the WS2812 spec on paper (VIH 0.7·VDD = 3.5 V), fine in practice. Our 3.3 V data works too, without resistors. See [06](06-led-conversion.md). |
+| "2x AAA also seems possible (didn't try)" | — not tried by either of us | Our guess: the batteries only keep the MCU's 32 kHz RTC alive. An ESP and the LEDs on 2× AAA would last hours, not days. |
+| Temperature shown | ✅ by design | His comes from Home Assistant, as his README says; the onboard sensor is left unused. |
+| Single colour for whole display | — | His firmware's choice; the hardware can colour each LED. |
 
 ## Options
 

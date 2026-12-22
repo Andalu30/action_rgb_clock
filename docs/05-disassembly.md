@@ -2,7 +2,7 @@
 
 **Status:** fully open. Front cover off, PCB out; photos of both sides and close-ups in [`hardware/README.md`](../hardware/README.md).
 
-## How to open (per prior art)
+## How to open (ThinkPadNL's trick)
 
 Lift the **front-plate sticker**: small screws are underneath. Peel slowly from a corner; a hair dryer for ~30 s softens the adhesive so the sticker survives reassembly. Take the batteries out first.
 
