@@ -33,14 +33,14 @@ His repository has no licence, so we didn't copy his code: the firmware here is 
 | Disassembly | ✅ 8 front-cover screws under the sticker + 8 PCB screws | [05](docs/05-disassembly.md) |
 | LEDs | ✅ 4 WS2812 chains (36 + 32 + 25 + 20), map verified | [hardware](hardware/README.md#led-chains) |
 | ESP32-C3 driving all LEDs | ✅ ESPHome's own drivers (I2S + DMA for chain A, RMT for chain B), chains joined in pairs by 2 jumpers; no flicker under load | [06](docs/06-led-conversion.md) · [08](docs/08-led-flicker.md) |
-| Clock firmware | ✅ Layered display: presets you save and load (like WLED; 7 built in) with a daily schedule, segment-level control (raw segments, drawn segments, icon modes), colour per area and per icon (each colon dot can follow the digits or the icons), simulated milliseconds, a spinner while syncing (and on demand, with time-sync diagnostics), 14 position-aware effects, messages on any area from Home Assistant, an editor page with a live preview, animations, alternate views, countdown, scrolling text, timezones, calm (low-flicker) refresh, Home Assistant actions; separate test mode | [firmware](firmware/esphome/README.md) |
+| Clock firmware | ✅ Layered display: presets you save and load (like WLED; 7 built in) with a daily schedule, a nightly sleep window (dark except messages, configurable), segment-level control (raw segments, drawn segments, icon modes), colour per area and per icon (each colon dot can follow the digits or the icons), simulated milliseconds, a spinner while syncing (and on demand, with time-sync diagnostics), 14 position-aware effects, messages on any area from Home Assistant, an editor page with a live preview, animations, alternate views, countdown, scrolling text, timezones, calm (low-flicker) refresh, Home Assistant actions; separate test mode | [firmware](firmware/esphome/README.md) |
 | Temperature, light sensor, IR, buttons, buzzer | 🔍 found on the PCB; pins still to trace | [hardware](hardware/README.md#peripherals-status) |
 | ESP8266 (second unit) | 🔧 builds from the same code: Wemos D1 mini, 2 jumpers, `neopixelbus` (DMA + UART1); not yet tried on a clock | [firmware](firmware/esphome/README.md#esp8266) · [06](docs/06-led-conversion.md#esp8266-wemos-d1-mini) |
 
 ## Docs
 
 - **Research**, in order: [01 USB](docs/01-usb-investigation.md) · [02 ThinkPadNL's original](docs/02-prior-art.md) · [03 MCU](docs/03-mcu-m9f6820.md) · [04 options](docs/04-options.md) · [05 disassembly](docs/05-disassembly.md) · [hardware reference](hardware/README.md)
-- **How to convert it:** [06 LED conversion](docs/06-led-conversion.md) (wiring, jumpers, checks, testing) · [firmware](firmware/esphome/README.md) · [07 display architecture](docs/07-display-architecture.md)
+- **How to convert it:** [06 LED conversion](docs/06-led-conversion.md) (wiring, jumpers, checks, testing) · [firmware](firmware/esphome/README.md) · [07 display architecture](docs/07-display-architecture.md) · [09 saved settings](docs/09-saved-settings.md)
 - **Our build:** [quirks of our unit and the detours we took](docs/our-build.md). Kept separate so the guide stays the clean path.
 
 ## Wiring (ESP32-C3)
@@ -84,6 +84,7 @@ docs/
   06-led-conversion.md      how to convert the LEDs: wiring, jumpers, checks, testing
   07-display-architecture.md how the display is built: layers, overlays, presets, compatibility rules
   08-led-flicker.md         why the LEDs flickered (late RMT refills) and the fix, tested on the clock
+  09-saved-settings.md      what is saved where on each board, and how full the ESP8266's store is
   our-build.md              our unit: quirks, detours, lessons, timeline
 hardware/
   README.md                 reference sheet: product, PCB, LED map, peripherals
@@ -110,6 +111,8 @@ tools/
 - [x] NTP clock: presets (save/load), countdown, text, effects, timezones, calm refresh, Home Assistant actions, test mode
 - [x] Presets: save/load, schedule, editor page on the clock, animations, alternate view, hourly show
 - [x] LED flicker: late RMT refills, fixed with I2S + DMA on chain A; tested on the clock ([08](docs/08-led-flicker.md))
+- [ ] **Sleep window:** built (dark except messages by default, configurable; [firmware](firmware/esphome/README.md#sleep)), compiles on both boards, not yet tried on the clock. Try: Sleep now / Wake now, a message while asleep, a reboot inside the window
+- [ ] Measure the clock's draw with a USB-C meter: Dark, Night, Clock. Decides whether switching the LEDs' 5 V at night (a MOSFET; the 2-pin power header is being replaced anyway) is worth it; sleeping the ESP itself isn't ([07](docs/07-display-architecture.md#sleep))
 - [x] Firmware builds for an ESP8266 too, from shared code
 - [ ] **Fix the LED order inside big-digit segments.** The vertical rainbow (visible now that the flicker is gone) shows some LEDs out of place: the 28 big-digit segments have 2 LEDs each, and the position map assumes the first LED of each pair is the top one (left in a, d, g). That was never checked; the [LED map](docs/06-led-conversion.md#the-led-chains) check only confirmed which segment each LED is in. Plan: a test pattern lighting each pair's first LED red and second blue (red should be top/left everywhere), one look at the clock, then swap the reversed pairs in `ledclock.h` (`HOUR_TENS` … `MIN_ONES`) **and** `editor.js` (`BIG`), which share the mistake, so the editor preview can't show it. Only effect positions and the preview change; digits, Roll and Fade light both LEDs together
 - [ ] Second unit (ESP8266, D1 mini): wire, flash, test presets across power cuts and OTA, heap and loop time

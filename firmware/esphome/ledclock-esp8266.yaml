@@ -20,11 +20,13 @@ substitutions:
   # An intact board. Missing the temperature hundreds "1" (like our C3 unit): "2" and "43".
   temp_hundreds_removed: "0"
   chain_b_leds: "45"
-  # ESPHome's saved settings on the ESP8266 are 512 bytes in all (restore_from_flash below):
-  # the settings presets cover are kept by ledclock.h (its own flash sectors, with the presets),
-  # and the Message text isn't kept. The other settings fit (the log says how full it is at boot).
+  # ESPHome's saved settings on the ESP8266 are 512 bytes (128 words) in all (restore_from_flash
+  # below): the settings presets cover and the NTP server are kept by ledclock.h (its own flash
+  # sectors, with the presets), and the Message text isn't kept. The rest fits: what is where,
+  # and how full: docs/09-saved-settings.md, tools/saved_settings.py (CI checks it).
   restore_layout: "false"
   restore_message: "false"
+  restore_ntp: "false"
 
 packages:
   clock: !include common/ledclock-common.yaml

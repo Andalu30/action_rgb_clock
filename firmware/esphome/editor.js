@@ -41,6 +41,9 @@ const ID = {
   tz: 'select/Timezone', tzMsg: 'number/Timezone name for', h12: 'switch/12-hour clock',
   leadingZero: 'switch/Leading zero', unit: 'select/Temperature unit', mode: 'select/Mode',
   refresh: 'select/Refresh',
+  sleepOn: 'switch/Sleep schedule', sleepAt: 'time/Sleep at', wakeAt: 'time/Wake at',
+  sleepShow: 'select/While asleep', sleepLevel: 'number/Brightness while asleep',
+  sleepNow: 'button/Sleep now', wakeNow: 'button/Wake now', asleep: 'binary_sensor/Asleep',
 };
 const SCHEDULE = [1, 2, 3, 4].map((n) => ({ at: `time/Schedule ${n} at`, preset: `select/Schedule ${n} preset` }));
 const ALL_IDS = [...Object.values(ID), ...SCHEDULE.flatMap((s) => [s.at, s.preset])].filter((id) => !id.startsWith('button/'));
@@ -489,6 +492,15 @@ function syncInfo() {
   return p;
 }
 
+function sleepInfo() {
+  const p = h('p', { class: 'note' });
+  views.push(() => {
+    const now = st(ID.asleep) === 'ON' ? 'Asleep now.' : 'Awake now.';
+    p.textContent = `${now} Dark, messages show: only messages and a running countdown, at most at Brightness while asleep. Pop-ups and the hourly show stay off while asleep. Sleep now / Wake now last until the window next starts or ends.`;
+  });
+  return p;
+}
+
 function build() {
   const svg = el('svg', { viewBox: '0 0 600 200', class: 'face', role: 'img', 'aria-label': 'What the clock shows now' });
   face = new Face(svg, pick);
@@ -570,6 +582,14 @@ function build() {
           h('button', { class: 'primary', onclick: () => post(ID.msgShow, 'press') }, 'Show message'),
           h('button', { onclick: () => post(ID.msgClear, 'press') }, 'Clear messages')),
         h('p', { class: 'note' }, 'For 0 s = until cleared. The Icons area takes icon names: AL1 AL2 PM C F DST M D COLON MON … SUN. From Home Assistant: esphome.<node>_show_text (message, area: big / top / bottom / face / icons, seconds, color: "" / accent / #rrggbb / red …, blink) and esphome.<node>_clear_messages; <node> = the node name with _ for - (ledclock, ledclock_2).')),
+      card('Sleep', 'every day, the display goes dark for a while; clock-wide, not in presets',
+        h('div', { class: 'grid' },
+          switchCtl(ID.sleepOn, 'Sleep schedule'), timeCtl(ID.sleepAt, 'Sleep at'), timeCtl(ID.wakeAt, 'Wake at'),
+          selectCtl(ID.sleepShow, 'While asleep'), numberCtl(ID.sleepLevel, 'Brightness while asleep')),
+        h('div', { class: 'actions' },
+          h('button', { onclick: () => post(ID.sleepNow, 'press'), title: 'Until the window next starts or ends' }, 'Sleep now'),
+          h('button', { onclick: () => post(ID.wakeNow, 'press'), title: 'Until the window next starts or ends' }, 'Wake now')),
+        sleepInfo()),
       card('Schedule', 'every day, loads a preset at a time',
         h('div', { class: 'sched' }, ...SCHEDULE.map((s, k) => h('div', { class: 'sched-row' },
           h('span', {}, `${k + 1}`), timeCtl(s.at, null), selectCtl(s.preset, null))))),
