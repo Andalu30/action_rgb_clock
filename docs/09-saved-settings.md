@@ -12,11 +12,12 @@ Every setting that survives a reboot, where it lives on each board, how full eac
 | NTP server | ESPHome | **Our flash sectors** (since the sleep window; see [below](#the-esp8266s-esphome-store-128-words)) |
 | Message text | ESPHome | Not kept |
 | Display and Accent colour lights | ESPHome | ESPHome |
+| Accent colour 2 light | ESPHome | **Our flash sectors**, with the live settings (its colour only; the light is `ALWAYS_ON`, so ESPHome doesn't save it: `restore_accent2`) |
 | Everything else: sleep window, schedule times, timezone, 12-hour clock, messages and pop-up timings, countdown, Refresh… | ESPHome | ESPHome |
 | Not saved on purpose | Mode (always Live at boot), the test controls, Home Assistant's temperature and value, overlays, a running countdown | same |
 | Wi-Fi credentials (from `secrets.yaml`, or set later) | ESPHome | ESPHome |
 
-Two switches in the board files decide the ESP8266 column: `restore_layout`, `restore_message` and `restore_ntp` are `"true"` on the ESP32 (ESPHome saves those entities) and `"false"` on the ESP8266 (`ledclock.h` keeps them instead, or nothing does).
+Substitutions in the board files decide the ESP8266 column: `restore_layout`, `restore_message` and `restore_ntp` are `"true"` on the ESP32 (ESPHome saves those entities) and `"false"` on the ESP8266 (`ledclock.h` keeps them instead, or nothing does); `restore_accent2` is the light's restore mode (`RESTORE_DEFAULT_ON` / `ALWAYS_ON`).
 
 ## ESPHome's store
 
@@ -63,6 +64,7 @@ Each value takes its size rounded up to whole words, plus one checksum word. As 
 | 12-hour clock | switch | 1 | 2 |
 | Alarm 1 icon | switch | 1 | 2 |
 | Alarm 2 icon | switch | 1 | 2 |
+| Area colour in alternate view | switch | 1 | 2 |
 | Leading zero | switch | 1 | 2 |
 | Preset includes brightness | switch | 1 | 2 |
 | Preset includes colours | switch | 1 | 2 |
@@ -76,9 +78,9 @@ Each value takes its size rounded up to whole words, plus one checksum word. As 
 | Preset name for | number | 4 | 2 |
 | Sync display for | number | 4 | 2 |
 | Timezone name for | number | 4 | 2 |
-| **Total** | | | **118** |
+| **Total** | | | **120** |
 
-**118 of 128 words, 10 free.** Before the sleep window it was 117: the window's five settings (10 words) would have left 1 word, so the NTP server (a 63-character text, 17 words, changed about never) moved into our flash sectors to make room (110). Schedule entries 5–8 then took 8 more: their times are here, their presets with the rest of the schedule in our sectors.
+**120 of 128 words, 8 free.** Before the sleep window it was 117: the window's five settings (10 words) would have left 1 word, so the NTP server (a 63-character text, 17 words, changed about never) moved into our flash sectors to make room (110). Schedule entries 5–8 then took 8 more: their times are here, their presets with the rest of the schedule in our sectors. Accent colour 2 would have taken 12 (130, over): it lives in our sectors instead (still 118). Area colour in alternate view, a switch, took 2 (120).
 
 **If it fills up again,** move the next ones out, least important first: Weekday LEDs (saved twice on the ESP8266: here and with the live settings, so 2 words for nothing), then the countdown minutes and seconds, then the message and pop-up timings. The two lights (24 words) stay with ESPHome on purpose: keeping them in our sectors would rewrite a flash sector on every dimming.
 
@@ -91,7 +93,7 @@ Each value takes its size rounded up to whole words, plus one checksum word. As 
 | Header | 16 | "LCP1", sequence number, FNV-1a checksum, size of the parts |
 | `Meta` | 8 | first boot done, active preset, the preset each schedule entry loads |
 | Slots | 2368 | 16 × `PresetData` |
-| Live settings | 148 | one `PresetData` (`live_record()`: colours and text, no lights) |
+| Live settings | 148 | one `PresetData` (`live_record()`: colours, text and Accent colour 2; not the Display and Accent lights) |
 | NTP server | 64 | the text, NUL-terminated (added 2026-12-22) |
 | `SchedMore` | 4 | the preset schedule entries 5–8 load (added 2026-12-22) |
 
