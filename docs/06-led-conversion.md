@@ -18,12 +18,14 @@ The short path from the stock clock to an ESP32 driving all 113 LEDs with ESPHom
 
 ## Choose the wiring
 
-Use ESPHome's maintained `esp32_rmt_led_strip`. It needs one hardware RMT TX channel per data line:
+Use ESPHome's maintained LED drivers. Each data line needs one hardware channel: an RMT TX channel (`esp32_rmt_led_strip`) or the I2S port (`i2s_clockless_led_strip`, one per C3):
 
-| Board | RMT TX | Wiring |
-|---|---:|---|
-| ESP32-C3 (what we used) | 2 | 2 data wires + **2 jumpers** joining the chains in pairs |
-| ESP32-S3 / classic ESP32 | 4 / 8 | 4 data wires, one per chain, no jumpers |
+| Board | Channels | Wiring | Drivers |
+|---|---:|---|---|
+| ESP32-C3 (what we used) | 2 RMT TX + 1 I2S | 2 data wires + **2 jumpers** joining the chains in pairs | chain A on I2S, chain B on RMT ([08](08-led-flicker.md)) |
+| ESP32-S3 / classic ESP32 | 4 / 8 RMT TX | 4 data wires, one per chain, no jumpers | RMT (the S3 can use DMA: `use_dma`) |
+
+On the C3, **don't put both chains on RMT with small buffers**: the RMT driver refills its buffer from an interrupt, and with 48 symbols that is one interrupt per LED, 33.6 µs to answer. Under Wi-Fi load the answer comes late and the LEDs flicker, mostly green. Tested on our clock: [08](08-led-flicker.md).
 
 Don't try to squeeze 4 chains out of a C3 in software (bit-banging, switching RMT pins). `neopixelbus` bit-bang doesn't compile on ESPHome 2026.11 and is deprecated on ESP32. Custom drivers cost us a lot of time for nothing ([our build](our-build.md)).
 
@@ -54,6 +56,7 @@ Don't try to squeeze 4 chains out of a C3 in software (bit-banging, switching RM
 - **Cap current with `power_estimation`, not `color_correct`.** `color_correct` is applied before gamma 2.8: a 30 % cap ends up at level 9 of 255 (~3.4 %).
 - **Never leave a chain input floating.** A floating input lights LEDs in random colours, up to full white. That can pull more than the 2 A supply gives, and the 5 V sag then scrambles every chain and browns the ESP out.
 - Start the strips **on but black** (`initial_state`), or they flash full white at boot.
+- **Feed the LEDs from DMA, or give the RMT driver a big buffer.** A late RMT refill interrupt corrupts the rest of the frame (mostly green). On a C3: one chain on `i2s_clockless_led_strip` (DMA), the other on RMT with `rmt_symbols: 96`, and `CONFIG_RMT_TX_ISR_CACHE_SAFE` so refills go on during flash writes. Details and tests: [08](08-led-flicker.md).
 - **Send only what changed.** Re-sending unchanged frames gives the LEDs more chances to glitch: on this clock, sending each chain only when its picture changes (plus a full refresh every 10 s) visibly reduces flicker. The chains are separate wires, so each can follow its own rule (fast for a milliseconds row, calm for the big digits). Re-sending every frame instead heals a glitch within one frame.
 - **ESP32-C3 pins:** keep data off strapping pins 2/8/9 and GPIO21; GPIO0–4 are the only ADC pins with Wi-Fi on (keep them for the NTC and light sensor).
 - **OTA rollback:** after an update over Wi-Fi, leave it powered ~1 minute, or it rolls back.

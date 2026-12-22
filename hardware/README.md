@@ -119,7 +119,7 @@ The order was first published by [prior]. Our map is written from scratch in [`f
 
 | Peripheral | Found | Part | MCU pin | ESP plan |
 |---|---|---|---|---|
-| LEDs (4 chains) | ✅ | WS2812-compatible 5050 | via R6/R1/R2/R11 | `esp32_rmt_led_strip` ×2: R6 + R1 (jumper), R2 + R11 (jumper) |
+| LEDs (4 chains) | ✅ | WS2812-compatible 5050 | via R6/R1/R2/R11 2 data lines: R6 + R1 (jumper) on `i2s_clockless_led_strip`, R2 + R11 (jumper) on `esp32_rmt_led_strip` ([08](../docs/08-led-flicker.md)) |
 | Temperature | ✅ | NTC `RT` | ? (ADC) | `adc` + `resistance` + `ntc` (need the divider resistor value) |
 | Light sensor | ✅ | `CDS` SMD sensor | ? (ADC) | `adc` → auto-brightness |
 | IR receiver | ✅ | 3-pin module | ? | `remote_receiver`; the original remote keeps working |
