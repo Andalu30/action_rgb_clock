@@ -111,6 +111,8 @@ esp32:
     sdkconfig_options:
       # ESP-IDF's default is 1: the second and third NTP servers below were silently ignored.
       CONFIG_LWIP_SNTP_MAX_SERVERS: "3"
+      # Keep the RMT refill interrupt running while flash is written (NVS saves, OTA).
+      CONFIG_RMT_TX_ISR_CACHE_SAFE: y
 
 logger:
   hardware_uart: USB_SERIAL_JTAG
@@ -288,7 +290,7 @@ light:
     num_leds: 68
     chipset: WS2812
     channel_colors: GRB
-    rmt_symbols: 48       # C3: 2 TX channels x 48 symbols
+    rmt_symbols: 96       # RMT channel 1, blocks 1-2: 67 µs per refill (docs/08-led-flicker.md)
     default_transition_length: 0s
     initial_state: {state: true, red: 0%, green: 0%, blue: 0%}
     power_estimation: {max_current_ma: 900}
@@ -300,7 +302,8 @@ light:
     num_leds: ${chain_b_leds}   # 25 date row + 20 temperature row (minus removed LEDs)
     chipset: WS2812
     channel_colors: GRB
-    rmt_symbols: 48
+    rmt_symbols: 48       # RMT channel 0, block 0
+    setup_priority: 801   # set up before chain A, so it takes channel 0
     default_transition_length: 0s
     initial_state: {state: true, red: 0%, green: 0%, blue: 0%}
     power_estimation: {max_current_ma: 500}
