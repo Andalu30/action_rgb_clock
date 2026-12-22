@@ -45,7 +45,7 @@ The canvas no longer stores "on/off/icon" but **which layer and area lit each LE
 
 | Paint | Colour |
 |---|---|
-| area | that area's colour mode: Display + effect, Accent, Display without effect, or Accent 2 |
+| area | that area's colour mode: Display + effect, Accent, Display without effect, or Accent 2. While the area shows its alternate view (`Canvas.alt`) and **Area colour in alternate view** is off: Display + effect |
 | icon | the "Icons colour" mode (Display + effect / Accent / Display / Accent 2); an icon listed in "Icons in digit colour" takes its home area's mode instead |
 | drawn | the "Drawn segments colour" mode |
 | overlay *k* | its own: an RGB colour, Accent, Accent 2, or (default) the area's paint is used instead |
@@ -90,6 +90,8 @@ Every icon LED is in one table (`ICONS` in `ledclock.h`: name, LED, home area). 
 The Icons colour select replaced the "Accent colour on icons" switch and reuses its preset byte (0 = effect, 1 = accent, as the switch stored them; 2 = Display colour is new). The old switch also ignored Accent with the Gradient effect; the select doesn't.
 
 **Accent colour 2** (2026-12-22) is option 3 of every colour-per-area select, which fits the 2 bits per area presets already had. Its colour takes 3 of `PresetData`'s spare bytes, with a new flag, `PF_ACCENT2`, saying they hold one: presets saved before it existed have zeros there and leave Accent colour 2 as it is (without the flag, loading them would turn it black). The gradient effects still mix the Display and the first Accent colour.
+
+**Area colour in alternate view** is a bit in `PresetData.look_bits` (another spare byte, saved with PF_LOOK): `LB_ALT_DISPLAY` set = off. 0, what older presets hold, keeps the area's colour, as it always did.
 
 Per-LED colours are not stored (a preset has a colour per area and one for the drawing); a full RGB per LED would be 339 bytes per preset.
 

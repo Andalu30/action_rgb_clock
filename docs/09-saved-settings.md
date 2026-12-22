@@ -64,6 +64,7 @@ Each value takes its size rounded up to whole words, plus one checksum word. As 
 | 12-hour clock | switch | 1 | 2 |
 | Alarm 1 icon | switch | 1 | 2 |
 | Alarm 2 icon | switch | 1 | 2 |
+| Area colour in alternate view | switch | 1 | 2 |
 | Leading zero | switch | 1 | 2 |
 | Preset includes brightness | switch | 1 | 2 |
 | Preset includes colours | switch | 1 | 2 |
@@ -77,9 +78,9 @@ Each value takes its size rounded up to whole words, plus one checksum word. As 
 | Preset name for | number | 4 | 2 |
 | Sync display for | number | 4 | 2 |
 | Timezone name for | number | 4 | 2 |
-| **Total** | | | **118** |
+| **Total** | | | **120** |
 
-**118 of 128 words, 10 free.** Before the sleep window it was 117: the window's five settings (10 words) would have left 1 word, so the NTP server (a 63-character text, 17 words, changed about never) moved into our flash sectors to make room (110). Schedule entries 5–8 then took 8 more: their times are here, their presets with the rest of the schedule in our sectors.
+**120 of 128 words, 8 free.** Before the sleep window it was 117: the window's five settings (10 words) would have left 1 word, so the NTP server (a 63-character text, 17 words, changed about never) moved into our flash sectors to make room (110). Schedule entries 5–8 then took 8 more: their times are here, their presets with the rest of the schedule in our sectors. Accent colour 2 would have taken 12 (130, over): it lives in our sectors instead (still 118). Area colour in alternate view, a switch, took 2 (120).
 
 **If it fills up again,** move the next ones out, least important first: Weekday LEDs (saved twice on the ESP8266: here and with the live settings, so 2 words for nothing), then the countdown minutes and seconds, then the message and pop-up timings. The two lights (24 words) stay with ESPHome on purpose: keeping them in our sectors would rewrite a flash sector on every dimming.
 

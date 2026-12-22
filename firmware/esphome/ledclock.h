@@ -421,6 +421,7 @@ struct Canvas {
   uint8_t slot_paint[N_SLOTS];
   uint8_t still;             // bit per field: content that must not animate (scrolling, blinking, milliseconds)
   uint8_t fast;              // bit per chain (1 = A, 2 = B): moves quickly, send every change even when Calm
+  uint8_t alt;               // bit per field: showing its alternate view now
   void clear() {
     memset(this->a, 0, sizeof(this->a));
     memset(this->b, 0, sizeof(this->b));
@@ -428,6 +429,7 @@ struct Canvas {
     memset(this->slot_paint, 0, sizeof(this->slot_paint));
     this->still = 0;
     this->fast = 0;
+    this->alt = 0;
   }
   uint8_t &led(int k) { return k < NA ? this->a[k] : this->b[k - NA]; }  // 0..112: chain A, then B
 };
@@ -805,6 +807,9 @@ inline void render_live(Canvas &cv, const Settings &s, const Status &st, bool sy
   const int big = alt && s.alt_big != ALT_SAME ? s.alt_big - 1 : s.big;
   const int date = alt && s.alt_date != ALT_SAME ? s.alt_date - 1 : s.date;
   const int small = alt && s.alt_small != ALT_SAME ? s.alt_small - 1 : s.small;
+  if (alt)
+    cv.alt = (s.alt_big != ALT_SAME ? 1 << F_BIG : 0) | (s.alt_date != ALT_SAME ? 1 << F_DATE : 0) |
+             (s.alt_small != ALT_SAME ? 1 << F_SMALL : 0);
   // Custom text shown by the alternate view scrolls from its start each time
   const uint32_t big_text_age = alt && s.alt_big != ALT_SAME ? alt_age : st.text_age;
   const uint32_t date_text_age = alt && s.alt_date != ALT_SAME ? alt_age : st.text_age;
@@ -1730,6 +1735,9 @@ constexpr uint8_t PRESET_FORMAT = 2;
 // PF_ACCENT2: `accent2` holds a colour (presets saved before it existed have 0 there and leave
 // Accent colour 2 alone). Set with PF_LOOK.
 enum PresetFlag : uint8_t { PF_LOOK = 1, PF_BRIGHTNESS = 2, PF_TEXT = 4, PF_ACCENT2 = 8 };
+// PresetData.look_bits. LB_ALT_DISPLAY: areas showing their alternate view take the Display
+// colour + effect ("Area colour in alternate view" off).
+enum LookBit : uint8_t { LB_ALT_DISPLAY = 1 };
 static const char *const CUSTOM = "Custom";
 static const char *const OFF_OPTION = "Off";  // schedule entry that loads nothing
 
@@ -1764,7 +1772,8 @@ struct PresetData {
   uint8_t icon_digits[3];            // PF_LOOK: icons in their area's colour, bit per ICONS entry (icon_mask)
   uint8_t ms_style;                  // always: Millis
   uint8_t accent2[3];                // PF_LOOK + PF_ACCENT2: Accent colour 2
-  uint8_t spare[8];
+  uint8_t look_bits;                 // PF_LOOK: LB_* (0 = as before it existed)
+  uint8_t spare[7];
 };
 static_assert(sizeof(PresetData) == 148, "PresetData is stored in flash: add fields only through `spare`");
 
@@ -1836,7 +1845,7 @@ struct Controls {
   esphome::select::Select *anim{}, *alt_big{}, *alt_date{}, *alt_small{}, *hourly{};
   esphome::select::Select *big_colour{}, *date_colour{}, *small_colour{}, *draw_colour{};
   esphome::select::Select *pm_icon{}, *unit_icons{}, *md_icons{}, *icon_colour{}, *ms_style{};
-  esphome::switch_::Switch *weekday{}, *with_look{}, *with_brightness{};
+  esphome::switch_::Switch *weekday{}, *with_look{}, *with_brightness{}, *alt_colour{};
   esphome::number::Number *speed{}, *anim_ms{}, *alt_every{}, *alt_for{};
   esphome::light::LightState *display{}, *accent{}, *accent2{};
   esphome::text::Text *text{}, *name{}, *draw{}, *icon_digits{};
@@ -1882,6 +1891,7 @@ inline PresetData capture() {
   p.area_colours = (uint8_t) (index_of(c.big_colour) | index_of(c.date_colour) << 2 | index_of(c.small_colour) << 4 |
                               (index_of(c.draw_colour) ^ 1) << 6);
   p.icon_modes = (uint8_t) (index_of(c.pm_icon) | index_of(c.unit_icons) << 2 | index_of(c.md_icons) << 4);
+  p.look_bits = c.alt_colour->state ? 0 : LB_ALT_DISPLAY;
   memcpy(p.draw, Drawing::from_hex(c.draw->state).bits, DRAW_BYTES);
   const uint32_t icons = icon_mask(c.icon_digits->state);
   for (int b = 0; b < 3; b++)
@@ -1920,7 +1930,8 @@ inline bool matches(const PresetData &p, const PresetData &live) {
   if ((p.flags & PF_LOOK) &&
       (p.effect != live.effect || p.speed != live.speed || p.icon_colour != live.icon_colour ||
        memcmp(p.main, live.main, 3) != 0 || p.main_cb != live.main_cb || memcmp(p.accent, live.accent, 3) != 0 ||
-       p.area_colours != live.area_colours || memcmp(p.icon_digits, live.icon_digits, 3) != 0))
+       p.area_colours != live.area_colours || memcmp(p.icon_digits, live.icon_digits, 3) != 0 ||
+       p.look_bits != live.look_bits))
     return false;
   if ((p.flags & PF_LOOK) && (p.flags & PF_ACCENT2) && memcmp(p.accent2, live.accent2, 3) != 0)
     return false;
@@ -1962,6 +1973,7 @@ inline void apply(const PresetData &p, bool live = false) {
     c.date_colour->make_call().set_index((p.area_colours >> 2) & 3).perform();
     c.small_colour->make_call().set_index((p.area_colours >> 4) & 3).perform();
     c.draw_colour->make_call().set_index(((p.area_colours >> 6) & 3) ^ 1).perform();
+    (p.look_bits & LB_ALT_DISPLAY) ? c.alt_colour->turn_off() : c.alt_colour->turn_on();
     c.effect->make_call().set_index(p.effect).perform();
     c.speed->make_call().set_value(p.speed).perform();
     c.icon_colour->make_call().set_index(std::min<uint8_t>(p.icon_colour, AC_ACCENT2)).perform();
