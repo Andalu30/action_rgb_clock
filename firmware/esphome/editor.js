@@ -569,7 +569,7 @@ function build() {
         h('div', { class: 'actions' },
           h('button', { class: 'primary', onclick: () => post(ID.msgShow, 'press') }, 'Show message'),
           h('button', { onclick: () => post(ID.msgClear, 'press') }, 'Clear messages')),
-        h('p', { class: 'note' }, 'For 0 s = until cleared. The Icons area takes icon names: AL1 AL2 PM C F DST M D COLON MON … SUN. From Home Assistant: esphome.ledclock_show_text (message, area: big / top / bottom / face / icons, seconds, color: "" / accent / #rrggbb / red …, blink) and esphome.ledclock_clear_messages.')),
+        h('p', { class: 'note' }, 'For 0 s = until cleared. The Icons area takes icon names: AL1 AL2 PM C F DST M D COLON MON … SUN. From Home Assistant: esphome.<node>_show_text (message, area: big / top / bottom / face / icons, seconds, color: "" / accent / #rrggbb / red …, blink) and esphome.<node>_clear_messages; <node> = the node name with _ for - (ledclock, ledclock_2).')),
       card('Schedule', 'every day, loads a preset at a time',
         h('div', { class: 'sched' }, ...SCHEDULE.map((s, k) => h('div', { class: 'sched-row' },
           h('span', {}, `${k + 1}`), timeCtl(s.at, null), selectCtl(s.preset, null))))),

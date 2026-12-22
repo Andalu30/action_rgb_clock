@@ -17,9 +17,13 @@ permissions:
 
 jobs:
   firmware:
-    name: Firmware compiles
+    name: Firmware compiles (${{ matrix.board }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        board: [esp32c3, esp8266]   # firmware/esphome/ledclock-<board>.yaml
     defaults:
       run:
         working-directory: firmware/esphome
@@ -35,12 +39,13 @@ jobs:
       - name: Install ESPHome
         run: pip install -r requirements.txt
 
-      # ESP-IDF and its tools (~3 GB), downloaded by ESPHome on the first build
-      - name: Cache the ESP-IDF toolchain
+      # The toolchain (ESP-IDF ~3 GB; ESP8266 Arduino core much less), downloaded by ESPHome on
+      # the first build. One cache per board, so neither evicts the other's.
+      - name: Cache the toolchain
         uses: actions/cache@v4
         with:
           path: ~/.cache/esphome
-          key: esp-idf-${{ runner.os }}-${{ hashFiles('firmware/esphome/requirements.txt') }}
+          key: esphome-${{ matrix.board }}-${{ runner.os }}-${{ hashFiles('firmware/esphome/requirements.txt') }}
 
       # The example values compile fine; a build made with them can't join Wi-Fi, so CI
       # publishes no firmware.
@@ -48,20 +53,22 @@ jobs:
         run: cp secrets.yaml.example secrets.yaml
 
       - name: Validate the configuration
-        run: esphome config ledclock.yaml
+        run: esphome config ledclock-${{ matrix.board }}.yaml
 
       - name: Compile
         run: |
           set -o pipefail
-          esphome compile ledclock.yaml 2>&1 | tee compile.log
+          esphome compile ledclock-${{ matrix.board }}.yaml 2>&1 | tee compile.log
 
-      # main.cpp holds the YAML lambdas; ledclock.h is the engine
+      # main.cpp holds the YAML lambdas; ledclock.h is the engine (the paths in the log differ
+      # per toolchain, so only the file name is matched)
       - name: No compiler warnings in our code
         run: |
           if grep -E "(src/main\.cpp|ledclock\.h):[0-9]+:[0-9]+: warning:" compile.log; then
             echo "::error::Compiler warnings in ledclock.h or the YAML lambdas (listed above)"
             exit 1
           fi
+          echo "### ${{ matrix.board }}" >> "$GITHUB_STEP_SUMMARY"
           grep -E "^(RAM|Flash):" compile.log >> "$GITHUB_STEP_SUMMARY" || true
 
   editor:

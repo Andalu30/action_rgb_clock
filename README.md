@@ -2,7 +2,7 @@
 
 ![The clock, as sold](hardware/photos/box-front.jpg)
 
-Reverse-engineering the **Action "RGB Digital Wall Clock"** (item 108779 / 3224328, Schou Company A/S) and replacing its brain with an **ESP32 running ESPHome**:
+Reverse-engineering the **Action "RGB Digital Wall Clock"** (item 108779 / 3224328, Schou Company A/S) and replacing its brain with an **ESP32-C3 (or an ESP8266) running ESPHome**:
 
 1. **An NTP clock**: always right, DST included, no buttons to fiddle with.
 2. **Using everything it has**: 113 individually addressable RGB LEDs, the temperature sensor, the ambient light sensor, the IR remote, 4 buttons and the buzzer.
@@ -32,9 +32,10 @@ His repository has no licence, so we didn't copy his code: the firmware here is 
 | Original MCU | ✅ M9F6820 (MassesChip, PIC18-derived), bypassed | [03](docs/03-mcu-m9f6820.md) |
 | Disassembly | ✅ 8 front-cover screws under the sticker + 8 PCB screws | [05](docs/05-disassembly.md) |
 | LEDs | ✅ 4 WS2812 chains (36 + 32 + 25 + 20), map verified | [hardware](hardware/README.md#led-chains) |
-| ESP32-C3 driving all LEDs | ✅ ESPHome's own `esp32_rmt_led_strip`, chains joined in pairs by 2 jumpers | [06](docs/06-led-conversion.md) |
+| ESP32-C3 driving all LEDs | ✅ ESPHome's own drivers (I2S + DMA for chain A, RMT for chain B), chains joined in pairs by 2 jumpers; no flicker under load | [06](docs/06-led-conversion.md) · [08](docs/08-led-flicker.md) |
 | Clock firmware | ✅ Layered display: presets you save and load (like WLED; 7 built in) with a daily schedule, segment-level control (raw segments, drawn segments, icon modes), colour per area and per icon (each colon dot can follow the digits or the icons), simulated milliseconds, a spinner while syncing (and on demand, with time-sync diagnostics), 14 position-aware effects, messages on any area from Home Assistant, an editor page with a live preview, animations, alternate views, countdown, scrolling text, timezones, calm (low-flicker) refresh, Home Assistant actions; separate test mode | [firmware](firmware/esphome/README.md) |
 | Temperature, light sensor, IR, buttons, buzzer | 🔍 found on the PCB; pins still to trace | [hardware](hardware/README.md#peripherals-status) |
+| ESP8266 (second unit) | 🔧 builds from the same code: Wemos D1 mini, 2 jumpers, `neopixelbus` (DMA + UART1); not yet tried on a clock | [firmware](firmware/esphome/README.md#esp8266) · [06](docs/06-led-conversion.md#esp8266-wemos-d1-mini) |
 
 ## Docs
 
@@ -56,6 +57,8 @@ Remove R6/R1/R2/R11, check every chain has ground and 5 V, then:
 
 With an ESP32-S3 or classic ESP32 (4+ RMT channels), wire all four pads directly instead. Details: [06](docs/06-led-conversion.md).
 
+**ESP8266 (Wemos D1 mini):** the same, with RX (GPIO3) instead of GPIO10 and D4 (GPIO2) instead of GPIO5. Details: [06](docs/06-led-conversion.md#esp8266-wemos-d1-mini).
+
 ## Quick start (firmware)
 
 ```sh
@@ -63,11 +66,11 @@ cd firmware/esphome
 cp secrets.yaml.example secrets.yaml     # Wi-Fi + passwords, git-ignored
 python3 -m venv ../../.venv && . ../../.venv/bin/activate   # once (git-ignored)
 pip install -r requirements.txt          # ESPHome, the tested version (2026.11.1)
-esphome run ledclock.yaml --device /dev/ttyACM0   # first time, over USB
-esphome run ledclock.yaml --device <ip>          # afterwards, over Wi-Fi
+esphome run ledclock-esp32c3.yaml --device /dev/ttyACM0   # first time, over USB
+esphome run ledclock-esp32c3.yaml --device <ip>          # afterwards, over Wi-Fi
 ```
 
-On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` in `ledclock.yaml` (ours is missing two LEDs). Then open `http://<ip>/` (the editor: `http://<ip>/#editor`). After an update over Wi-Fi, **leave it powered ~1 minute** before unplugging, or it rolls back to the previous firmware. Details: [firmware/esphome/README.md](firmware/esphome/README.md), including [adding it to an ESPHome dashboard](firmware/esphome/README.md#esphome-device-builder-dashboard).
+An ESP8266 (Wemos D1 mini) uses `ledclock-esp8266.yaml` instead (first flash: `--device /dev/ttyUSB0`). On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` in `ledclock-esp32c3.yaml` (ours is missing two LEDs; the ESP8266 file already has them). Then open `http://<ip>/` (the editor: `http://<ip>/#editor`). On the C3, after an update over Wi-Fi, **leave it powered ~1 minute** before unplugging, or it rolls back to the previous firmware. Details: [firmware/esphome/README.md](firmware/esphome/README.md), including [adding it to an ESPHome dashboard](firmware/esphome/README.md#esphome-device-builder-dashboard).
 
 ## Repo layout
 
@@ -86,14 +89,16 @@ hardware/
   README.md                 reference sheet: product, PCB, LED map, peripherals
   photos/                   photos (cropped, EXIF/GPS stripped)
 firmware/esphome/
-  ledclock.yaml             the firmware: entities, Home Assistant actions, display loop
-  ledclock.h                display engine: LED map, font, screens, animations, effects, presets, test patterns
-  editor.js                 editor page served by the clock (http://<ip>/#editor)
-  requirements.txt          the ESPHome version it's built with (local venv and CI)
+  ledclock-esp32c3.yaml       board file, ESP32-C3 (our clock, node "ledclock"): platform, LED strips, pins
+  ledclock-esp8266.yaml       board file, ESP8266 / Wemos D1 mini (node "ledclock-2")
+  common/ledclock-common.yaml the firmware both share: entities, Home Assistant actions, display loop
+  ledclock.h                  display engine: LED map, font, screens, animations, effects, presets, test patterns
+  editor.js                   editor page served by the clock (http://<ip>/#editor)
+  requirements.txt            the ESPHome version it's built with (local venv and CI)
 tools/
   usb_probe.sh              USB enumeration test
 .github/workflows/
-  ci.yml                    CI: the firmware compiles (no warnings in our code), the editor parses
+  ci.yml                    CI: the firmware compiles for both boards (no warnings in our code), the editor parses
 ```
 
 ## Plan
@@ -104,6 +109,10 @@ tools/
 - [x] All 4 LED chains on ESPHome's driver; LED map verified
 - [x] NTP clock: presets (save/load), countdown, text, effects, timezones, calm refresh, Home Assistant actions, test mode
 - [x] Presets: save/load, schedule, editor page on the clock, animations, alternate view, hourly show
+- [x] LED flicker: late RMT refills, fixed with I2S + DMA on chain A; tested on the clock ([08](docs/08-led-flicker.md))
+- [x] Firmware builds for an ESP8266 too, from shared code
+- [ ] Second unit (ESP8266, D1 mini): wire, flash, test presets across power cuts and OTA, heap and loop time
+- [ ] Test: Bluetooth proxy on the C3 clock only (`esp32_ble_tracker` + `bluetooth_proxy`, passive scanning first; the ESP8266 has no BLE). Re-run the [08](docs/08-led-flicker.md) flicker check watching chain B (the rows, still on RMT), watch free heap and loop time for a day, check RAM and flash headroom. If the rows glitch: chain B at 144 RMT symbols, or the proxy behind a switch
 - [ ] Trace temperature sensor, light sensor, IR receiver, buttons, buzzer to MCU pins; measure the NTC divider
 - [ ] Add them to ESPHome: temperature on its row, auto-brightness, remote, buttons, alarm
 - [ ] Reinforce the USB-C daughterboard, reassemble

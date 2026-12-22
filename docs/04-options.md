@@ -53,3 +53,7 @@ An ESP32-S3 (4 RMT TX channels) would be the cleanest board. **Decision (2026-11
 The C3 has 2 RMT TX channels for 4 chains, and ESPHome's maintained `esp32_rmt_led_strip` needs one per data line. So: one jumper per pair (Mon DOUT → R1 data, 8B DOUT → R11 data), 2 wires from the ESP, the stock driver for both chains. How: [06](06-led-conversion.md). (We first tried custom drivers to drive 4 wires; see [our build](our-build.md) for why that was a dead end.) **Update 2026-12-22:** both chains on RMT with small buffers flickered under Wi-Fi load, so chain A now uses the C3's I2S port (DMA) instead: [08](08-led-flicker.md).
 
 - **C3 gotchas:** no LED data on strapping pins 2/8/9 or GPIO21 (boot log); ADC only on GPIO0–4 with Wi-Fi (NTC + light sensor); flash once over USB, then OTA; after OTA wait ~1 min before power-cycling (rollback).
+
+## A second clock: ESP8266
+
+A second unit will most likely get a Wemos D1 mini (ESP8266), so the firmware now builds for both: one shared configuration plus a small file per board ([firmware](../firmware/esphome/README.md)). The jumper layout carries over: the ESP8266 has exactly two hardware LED outputs (I2S DMA on GPIO3, UART1 on GPIO2), so 2 wires + 2 jumpers drive all four chains without bit-banging ([06](06-led-conversion.md#esp8266-wemos-d1-mini)). It costs option B's headroom: one ADC input and few free pins, so the sensors would have to share. Builds; not yet tried on a clock.

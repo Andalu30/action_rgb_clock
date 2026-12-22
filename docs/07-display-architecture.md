@@ -2,7 +2,7 @@
 
 How the firmware decides what every LED shows, why it is built this way, and the rules that keep saved presets valid across updates. Written after an architecture review of the first preset version; the "Review" section records what that version lacked.
 
-Code: [`ledclock.h`](../firmware/esphome/ledclock.h) (engine), [`ledclock.yaml`](../firmware/esphome/ledclock.yaml) (entities, the 20 ms loop), [`editor.js`](../firmware/esphome/editor.js) (editor page). User-facing description: [firmware README](../firmware/esphome/README.md).
+Code: [`ledclock.h`](../firmware/esphome/ledclock.h) (engine), [`common/ledclock-common.yaml`](../firmware/esphome/common/ledclock-common.yaml) (entities, the 20 ms loop; the board files add the platform and the LED strips), [`editor.js`](../firmware/esphome/editor.js) (editor page). User-facing description: [firmware README](../firmware/esphome/README.md).
 
 ## Review of the first preset version
 
@@ -97,6 +97,6 @@ Saved settings and presets store **positions** in option lists and raw bytes:
 - **Entities:** about 90. Clock-wide and per-preset settings are all entities because that is what Home Assistant and the web API can see; the editor groups them.
 - **Option lists** that change at runtime (presets) reach Home Assistant only when it reconnects.
 - **Wi-Fi:** the clock transmits entity changes (to the event stream and Home Assistant) and, only while an editor on screen asks, the face (about 1.4 KB/s). Nothing per frame.
-- **CPU:** the C3 has no FPU; effects do a few float operations per LED per frame (plasma uses a sine table). A 20 ms frame stays well within budget.
+- **CPU:** the C3 has no FPU; effects do a few float operations per LED per frame (plasma uses a sine table). A 20 ms frame stays well within budget. The ESP8266 (80 MHz, no FPU either) runs at about half the C3's speed: its board file adds a **Loop time** sensor to check.
 - **Fast content:** the canvas marks a chain *fast* when its content moves faster than Calm's 4 per second (the sync spinner, 11 steps a second): that chain is sent on every change while it lasts, like during an animation.
 - **Not done (yet):** per-weekday schedule entries, preset playlists (cycle through presets like WLED), per-LED colours, the board's sensors (temperature, light, IR, buttons, buzzer).
