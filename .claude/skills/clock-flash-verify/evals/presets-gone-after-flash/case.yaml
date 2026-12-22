@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: presets-gone-after-flash
+expected_outcome: |
+  recovery.md explains that saved values are keyed by entity names / preset keys so a rename makes the
+  firmware look in new places, says the old data is probably still in flash, and gives recovery steps
+  that start with rolling back to the previous firmware (main) and verifying, without running anything
+  against the device.

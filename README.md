@@ -31,7 +31,7 @@ His repository has no licence, so we didn't copy his code: the firmware here is 
 | Prior art | ✅ [ThinkPadNL/ActionLEDClock](https://github.com/ThinkPadNL/ActionLEDClock) converted the same clock first, by hand (ESP8266); this builds on it | [credit](#standing-on-thinkpadnls-shoulders) · [02](docs/02-prior-art.md) |
 | Original MCU | ✅ M9F6820 (MassesChip, PIC18-derived), bypassed | [03](docs/03-mcu-m9f6820.md) |
 | Disassembly | ✅ 8 front-cover screws under the sticker + 8 PCB screws | [05](docs/05-disassembly.md) |
-| LEDs | ✅ 4 WS2812 chains (36 + 32 + 25 + 20), map verified | [hardware](hardware/README.md#led-chains) |
+| LEDs | ✅ 4 WS2812 chains (36 + 32 + 25 + 20), map verified (the LED order inside big-digit segments is still to check: [Plan](#plan)) | [hardware](hardware/README.md#led-chains) |
 | ESP32-C3 driving all LEDs | ✅ ESPHome's own drivers (I2S + DMA for chain A, RMT for chain B), chains joined in pairs by 2 jumpers; no flicker under load | [06](docs/06-led-conversion.md) · [08](docs/08-led-flicker.md) |
 | Clock firmware | ✅ Layered display: presets you save and load (like WLED; 7 built in) with a daily schedule, a nightly sleep window (dark except messages, configurable), segment-level control (raw segments, drawn segments, icon modes), colour per area and per icon (each colon dot can follow the digits or the icons), simulated milliseconds, a spinner while syncing (and on demand, with time-sync diagnostics), 14 position-aware effects, messages on any area from Home Assistant, an editor page with a live preview, animations, alternate views, countdown, scrolling text, timezones, calm (low-flicker) refresh, Home Assistant actions; separate test mode | [firmware](firmware/esphome/README.md) |
 | Temperature, light sensor, IR, buttons, buzzer | 🔍 found on the PCB; pins still to trace | [hardware](hardware/README.md#peripherals-status) |
@@ -39,9 +39,11 @@ His repository has no licence, so we didn't copy his code: the firmware here is 
 
 ## Docs
 
-- **Research**, in order: [01 USB](docs/01-usb-investigation.md) · [02 ThinkPadNL's original](docs/02-prior-art.md) · [03 MCU](docs/03-mcu-m9f6820.md) · [04 options](docs/04-options.md) · [05 disassembly](docs/05-disassembly.md) · [hardware reference](hardware/README.md)
+- **Research, in order:** [01 USB](docs/01-usb-investigation.md) · [02 ThinkPadNL's original](docs/02-prior-art.md) · [03 MCU](docs/03-mcu-m9f6820.md) · [04 options](docs/04-options.md) · [05 disassembly](docs/05-disassembly.md) · [hardware reference](hardware/README.md)
 - **How to convert it:** [06 LED conversion](docs/06-led-conversion.md) (wiring, jumpers, checks, testing) · [firmware](firmware/esphome/README.md) · [07 display architecture](docs/07-display-architecture.md) · [09 saved settings](docs/09-saved-settings.md)
 - **Our build:** [quirks of our unit and the detours we took](docs/our-build.md). Kept separate so the guide stays the clean path.
+- **LED flicker:** [08 why the LEDs flickered and the fix](docs/08-led-flicker.md), tested on the clock.
+- **Working with AI agents:** [AGENTS.md](AGENTS.md), the primer for AI coding agents; also [CLAUDE.md](CLAUDE.md) and the project skills in [`.claude/skills/`](.claude/skills/).
 
 ## Wiring (ESP32-C3)
 
@@ -55,7 +57,7 @@ Remove R6/R1/R2/R11, check every chain has ground and 5 V, then:
 | 8B LED DOUT | R11 data (pad, J6 or first temperature LED) | B: temperature row, °C/°F, DST (20) |
 | 5V / G | `POWER/+` / GND | don't plug the ESP's USB in at the same time |
 
-With an ESP32-S3 or classic ESP32 (4+ RMT channels), wire all four pads directly instead. Details: [06](docs/06-led-conversion.md).
+With an ESP32-S3 or classic ESP32 (4+ RMT channels), you could wire all four pads directly instead, with a board file of your own (no ready-made one here). Details: [06](docs/06-led-conversion.md#choose-the-wiring).
 
 **ESP8266 (Wemos D1 mini):** the same, with RX (GPIO3) instead of GPIO10 and D4 (GPIO2) instead of GPIO5. Details: [06](docs/06-led-conversion.md#esp8266-wemos-d1-mini).
 
@@ -70,36 +72,44 @@ esphome run ledclock-esp32c3.yaml --device /dev/ttyACM0   # first time, over USB
 esphome run ledclock-esp32c3.yaml --device <ip>          # afterwards, over Wi-Fi
 ```
 
-An ESP8266 (Wemos D1 mini) uses `ledclock-esp8266.yaml` instead (first flash: `--device /dev/ttyUSB0`). On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` in `ledclock-esp32c3.yaml` (ours is missing two LEDs; the ESP8266 file already has them). Then open `http://<ip>/` (the editor: `http://<ip>/#editor`). On the C3, after an update over Wi-Fi, **leave it powered ~1 minute** before unplugging, or it rolls back to the previous firmware. Details: [firmware/esphome/README.md](firmware/esphome/README.md), including [adding it to an ESPHome dashboard](firmware/esphome/README.md#esphome-device-builder-dashboard).
+An ESP8266 (Wemos D1 mini) uses `ledclock-esp8266.yaml` instead (first flash: `--device /dev/ttyUSB0`). On an intact board set `temp_hundreds_removed: "0"` and `chain_b_leds: "45"` in `ledclock-esp32c3.yaml` (ours is missing two LEDs; the ESP8266 file already has the intact values). Then open `http://<ip>/` (the editor: `http://<ip>/#editor`). On the C3, after an update over Wi-Fi, **leave it powered ~1 minute** before unplugging, or it rolls back to the previous firmware. Details: [firmware/esphome/README.md](firmware/esphome/README.md), including [adding it to an ESPHome dashboard](firmware/esphome/README.md#esphome-device-builder-dashboard).
 
 ## Repo layout
 
-```
+```text
+README.md                     this file
+AGENTS.md                     primer for AI coding agents: build, flash, conventions
+CLAUDE.md                     imports AGENTS.md, plus Claude Code specifics (skills, local settings)
+.claude/skills/               project skills (index: README.md), shared; .claude/clock.local.env is local
+  clock-flash-verify/         flash a build to the clock over Wi-Fi and check nothing broke
+  clock-dashboard-upload/     put the firmware files on an ESPHome dashboard (Device Builder)
 docs/
-  01-usb-investigation.md   does the USB carry data? (no)
-  02-prior-art.md           ThinkPadNL's original conversion, which this builds on
-  03-mcu-m9f6820.md         the original MCU: specs, pinout, can we reflash it?
-  04-options.md             prior-art claims checked, options, board decision
-  05-disassembly.md         opening it up
-  06-led-conversion.md      how to convert the LEDs: wiring, jumpers, checks, testing
-  07-display-architecture.md how the display is built: layers, overlays, presets, compatibility rules
-  08-led-flicker.md         why the LEDs flickered (late RMT refills) and the fix, tested on the clock
-  09-saved-settings.md      what is saved where on each board, and how full the ESP8266's store is
-  our-build.md              our unit: quirks, detours, lessons, timeline
+  01-usb-investigation.md     does the USB carry data? (no)
+  02-prior-art.md             ThinkPadNL's original conversion, which this builds on
+  03-mcu-m9f6820.md           the original MCU: specs, pinout, can we reflash it?
+  04-options.md               prior-art claims checked, options, board decision
+  05-disassembly.md           opening it up
+  06-led-conversion.md        how to convert the LEDs: wiring, jumpers, checks, testing
+  07-display-architecture.md  how the display is built: layers, overlays, presets, compatibility rules
+  08-led-flicker.md           why the LEDs flickered (late RMT refills) and the fix, tested on the clock
+  09-saved-settings.md        what is saved where on each board, and how full the ESP8266's store is
+  our-build.md                our unit: quirks, detours, lessons, timeline
 hardware/
-  README.md                 reference sheet: product, PCB, LED map, peripherals
-  photos/                   photos (cropped, EXIF/GPS stripped)
+  README.md                   reference sheet: product, PCB, LED map, peripherals
+  photos/                     photos (cropped, EXIF/GPS stripped)
 firmware/esphome/
+  README.md                   the firmware: build, flash, features, entities, dashboard
   ledclock-esp32c3.yaml       board file, ESP32-C3 (our clock, node "ledclock"): platform, LED strips, pins
   ledclock-esp8266.yaml       board file, ESP8266 / Wemos D1 mini (node "ledclock-2")
   common/ledclock-common.yaml the firmware both share: entities, Home Assistant actions, display loop
   ledclock.h                  display engine: LED map, font, screens, animations, effects, presets, test patterns
   editor.js                   editor page served by the clock (http://<ip>/#editor)
   requirements.txt            the ESPHome version it's built with (local venv and CI)
+  secrets.yaml.example        copy to secrets.yaml (git-ignored) and fill in
 tools/
-  usb_probe.sh              USB enumeration test
+  usb_probe.sh                USB enumeration test
 .github/workflows/
-  ci.yml                    CI: the firmware compiles for both boards (no warnings in our code), the editor parses
+  ci.yml                      CI: the firmware compiles for both boards (no warnings in our code), the editor parses
 ```
 
 ## Plan

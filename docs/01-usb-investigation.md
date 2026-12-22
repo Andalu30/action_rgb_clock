@@ -14,17 +14,17 @@ If the clock enumerates, there's a good chance we can read its sensors, set the 
 |---|---|
 | Nothing in the kernel log | D+/D- are not connected (power-only), **or** the cable is charge-only. Try a known data cable before concluding anything. |
 | `device descriptor read error -71` / `not accepting address` | D+/D- are wired to *something*, but it doesn't speak USB properly. Could be a charger-detect resistor/short, or a chip that only enumerates in a special mode (e.g. a button held at power-on). |
-| New device appears | 🎉 Record the VID:PID and full descriptors. Next: identify the class (CDC → `/dev/ttyACM*`, HID → `/dev/hidraw*`, vendor-specific → needs a custom tool). |
+| New device appears | Record the VID:PID and full descriptors. Next: identify the class (CDC → `/dev/ttyACM*`, HID → `/dev/hidraw*`, vendor-specific → needs a custom tool). |
 
 ## Procedure
 
 1. Use a cable **known to carry data** (check it with a phone or another device first).
 2. Remove the batteries so the clock is fully off before plugging in. This also gives us a clean power-on.
-3. Run `tools/usb_probe.sh` and plug the clock in when it asks.
+3. Run [`tools/usb_probe.sh`](../tools/usb_probe.sh) and plug the clock in when it asks.
 4. Repeat while holding each button during power-on (bootloader entry often works this way).
 5. If you have a USB power meter, note the current draw: idle, full white, and so on.
 
-Raw output goes to `captures/usb/<timestamp>/`.
+Raw output goes to `captures/usb/<timestamp>/` (git-ignored: kernel logs list other USB devices and their serials).
 
 ## Cable / connector notes
 

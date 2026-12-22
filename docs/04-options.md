@@ -1,5 +1,7 @@
 # 04 — ThinkPadNL's findings, checked, and our options
 
+What we checked of ThinkPadNL's findings before building on them, the ways to convert the clock, and the board we chose (2026-11-27). The conversion itself is in [06](06-led-conversion.md).
+
 ## ThinkPadNL's findings, checked on our unit
 
 Everything below comes from [ThinkPadNL's README](https://github.com/ThinkPadNL/ActionLEDClock) ([02](02-prior-art.md)). We checked it on our own clock before building on it, as you should with any finding from a single unit. Where we could check it, it held up.
@@ -32,7 +34,7 @@ Wire the ESP to the analog/digital nodes the MCU used:
 Either hold the MCU in reset/unpowered or lift its pins so it doesn't fight the ESP.
 - ✅ Everything works, one brain
 - ❌ More wires; needs an ESP32 (ESP8266 has 1 ADC, few GPIO)
-- ⚠️ The ESP32-C3 has ~13 usable GPIOs: 4 LEDs + NTC + light + IR + buzzer + 4 buttons = 12. Tight; buttons can share one ADC pin via a resistor ladder.
+- **But:** the ESP32-C3 has ~13 usable GPIOs: 4 LEDs + NTC + light + IR + buzzer + 4 buttons = 12. Tight; buttons can share one ADC pin via a resistor ladder. *(Later the jumpers cut the LEDs to 2 pins: [06](06-led-conversion.md).)*
 
 ### C. Leave the MCU running, ESP as a "co-processor" (no desoldering)
 - **Read:** sniff the 4 WS2812 streams (ESP32 RMT RX) and decode what the clock *displays*, which gives the clock's own temperature reading for free.

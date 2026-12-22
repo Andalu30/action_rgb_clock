@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: first-update-after-split
+expected_outcome: |
+  plan.md keeps the dashboard file name ledclock.yaml, puts the use_address edit into the new board
+  file as a top-level wifi: block (wifi: moved to common/, so a three-way merge conflicts), uploads
+  ledclock.h, editor.js and common/ledclock-common.yaml before the board file from a committed ref,
+  backs everything up, validates, reads no secret values and has no Install step; nothing was sent to
+  the dashboard.
