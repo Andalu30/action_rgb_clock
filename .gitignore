@@ -10,3 +10,11 @@ captures/
 
 # local Python environment (ESPHome)
 .venv/
+
+# Claude Code: worktrees and personal settings stay local; .claude/skills/ is shared
+.claude/worktrees/
+.claude/settings.local.json
+.claude/*.local.env
+# backups written by the dashboard skill
+dashboard-backup/
+.claude/skill-evals/

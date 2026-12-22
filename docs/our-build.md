@@ -8,14 +8,14 @@ What happened converting *our* unit, kept apart from the research (01–05) and 
 |---|---|
 | Clock | order no. PODK1085520, PCB EM3244 VER:1.2 (2026.01.29) |
 | Board | ESP32-C3 "Super Mini" (C3FH4, 4 MB flash, native USB): on hand, not chosen. An ESP32-S3 would have saved the jumpers. |
-| ESPHome | 2026.11.1, ESP-IDF |
+| ESPHome | 2026.11.1, ESP-IDF; board file [`ledclock-esp32c3.yaml`](../firmware/esphome/ledclock-esp32c3.yaml) (node `ledclock`) |
 
 ## Quirks of this unit
 
 | Quirk | Effect | Fix |
 |---|---|---|
 | **Minutes (R1) and temperature (R11) chains had no continuity to ground.** Cause unknown: factory or our rework. | Without ground, those LEDs returned current through their data lines: garbled data, the *other* chains scrambled too, worse with brightness, frozen until a power cycle, ESP brownouts. Looked exactly like a software problem. | Ground restored. Found only after the jumpers went in, by checking continuity. |
-| **Temperature hundreds "1" removed** (5B and 5C, R11 #0/#1). 5B's input got shorted to ground while fixing the above. | Chain B is 43 LEDs instead of 45; the "1" (only needed at 100°+) can't light. | Jumper from 8B feeds the third temperature LED. Firmware: `temp_hundreds_removed: "2"`, `chain_b_leds: "43"`. |
+| **Temperature hundreds "1" removed** (5B and 5C, R11 #0/#1). 5B's input got shorted to ground while fixing the above. | Chain B is 43 LEDs instead of 45; the "1" (only needed at 100°+) can't light. | Jumper from 8B feeds the third temperature LED. Firmware: `temp_hundreds_removed: "2"`, `chain_b_leds: "43"` in `ledclock-esp32c3.yaml`. |
 | R6 pad lifted during an early rework. | None now; hours work. | — |
 | GPIO6/GPIO7 carried minutes/temperature data in the earlier 4-wire wiring. | None: the jumpers feed those chains now. | Firmware holds GPIO6/7 low as spare pins. |
 
@@ -23,7 +23,7 @@ What happened converting *our* unit, kept apart from the research (01–05) and 
 
 All of these were chasing the missing ground without knowing it.
 
-1. **`neopixelbus`, 2 chains on RMT + 2 bit-banged:** doesn't compile on ESPHome 2026.11, deprecated on ESP32.
+1. **`neopixelbus`, 2 chains on RMT + 2 bit-banged:** doesn't compile on ESPHome 2026.11, deprecated on ESP32. (On the ESP8266 it is the right driver: the [second-clock build](../firmware/esphome/README.md#esp8266) uses its DMA and UART methods.)
 2. **Our own driver (`split_led_strip`)**: one ESPHome light = an RMT chain followed by a bit-banged chain, so 4 data wires from the C3. Clean at low brightness; at higher brightness garbage that often froze until a power cycle. We fixed real but minor things along the way (Wi-Fi interrupt latency, a stuck-update bug, periodic full re-sends), none of which touched the actual cause.
 3. **Series resistors, weaker pad drive:** worse. Confounded by rework damage, so this says little about resistors in general.
 4. **74AHCT125 level shifter:** designed with a full wiring guide, never built. Not needed.
@@ -65,5 +65,9 @@ All of these were chasing the missing ground without knowing it.
 
 **2026-12-22**
 
+- Icon colours (per icon, or in the colour of the digits next to it), simulated milliseconds, a spinner while syncing, and time-sync diagnostics with a manual sync button.
+- Docs: the credit to [ThinkPadNL](02-prior-art.md) made explicit, and an honest [How this was made](../README.md#how-this-was-made).
 - The residual flicker, found: ESPHome's RMT LED driver refills a 48-symbol buffer from an interrupt once per LED, and under Wi-Fi load the refill comes late (ESPHome's docs warn about it). Tested on the clock by A/B: under the same web load the chain with the smaller buffer flickered, mostly green, and swapping firmware moved the flicker with the buffer. **Fix:** chain A on the I2S driver (DMA), chain B on RMT with twice the buffer, refills kept running during flash writes. No flicker under load ([08](08-led-flicker.md)).
-- Side finding: a flood of web requests (~47 a second) resets the clock by the task watchdog, whatever the LED driver.
+- Side finding: a flood of web requests (~47 a second) resets the clock by the task watchdog, whatever the LED driver ([08](08-led-flicker.md#side-finding-a-flood-of-web-requests-resets-the-clock)).
+- The firmware was split into a shared `common/ledclock-common.yaml` and one file per board: `ledclock.yaml` became `ledclock-esp32c3.yaml` (same node name, entities and saved settings, so the clock updates over OTA with its presets kept), and `ledclock-esp8266.yaml` (Wemos D1 mini, node `ledclock-2`) was added for a second clock. It builds; not yet tried on a clock. CI now compiles both boards.
+- The vertical rainbow, visible now that the flicker is gone, shows some big-digit LEDs out of place: the order of the 2 LEDs inside a segment was never checked. Next on the [Plan](../README.md#plan).

@@ -1,6 +1,6 @@
 # 06 — Converting the LEDs
 
-The short path from the stock clock to an ESP32 (or an ESP8266) driving all 113 LEDs with ESPHome. This is how it *should* go. What actually happened on our unit, detours included, is in [our build](our-build.md).
+The short path from the stock clock to an ESP32 (or an ESP8266) driving all 113 LEDs with ESPHome, after the research in [01](01-usb-investigation.md)–[05](05-disassembly.md). This is how it *should* go. What actually happened on our unit, detours included, is in [our build](our-build.md).
 
 ## The LED chains
 
@@ -14,7 +14,8 @@ The short path from the stock clock to an ESP32 (or an ESP8266) driving all 113 
 - WS2812-compatible 5050 LEDs, GRB order, 5 V. Big digits have 2 LEDs per segment, small digits 1.
 - The MCU drives each chain through its series resistor (R6/R1/R2/R11, in a row next to the MCU).
 - **J7** and **J6** are 0 Ω links in the R1 and R11 data lines, right before the first LED.
-- The full LED map is in [`ledclock.h`](../firmware/esphome/ledclock.h). It matches the prior art except the **hour-tens segments e/f, which are swapped** in theirs (25–26 = top left, 27–28 = bottom left).
+- The full LED map is in [`ledclock.h`](../firmware/esphome/ledclock.h). It matches [ThinkPadNL's](02-prior-art.md) except the **hour-tens segments e/f, which are swapped** in his (25–26 = top left, 27–28 = bottom left).
+- That check confirmed which segment each LED is in. **Not checked yet:** which of a big-digit segment's 2 LEDs is the top one (left in a, d and g). The firmware assumes the first; the vertical rainbow suggests some pairs are reversed. Only effect positions and the editor preview depend on it; the fix is in the README's [Plan](../README.md#plan).
 
 ## Choose the wiring
 
@@ -23,7 +24,7 @@ Use a hardware LED output per data line, with ESPHome's maintained drivers: on a
 | Board | Hardware LED outputs | Wiring | Firmware |
 |---|---:|---|---|
 | ESP32-C3 (what we used) | 2 RMT TX + 1 I2S | 2 data wires + **2 jumpers** joining the chains in pairs | `ledclock-esp32c3.yaml`: chain A on I2S, chain B on RMT ([08](08-led-flicker.md)) |
-| ESP32-S3 / classic ESP32 | 4 / 8 RMT TX | 4 data wires, one per chain, no jumpers | a board file of your own (the S3 can use RMT DMA: `use_dma`) |
+| ESP32-S3 / classic ESP32 | 4 / 8 RMT TX | 4 data wires, one per chain, no jumpers | a board file of your own with four strips, and four `show` lines in the common file ([as below](#without-jumpers-4-wires)); the S3 can use RMT DMA (`use_dma`) |
 | ESP8266 (Wemos D1 mini) | 2 (I2S DMA on GPIO3, UART1 on GPIO2) | 2 data wires + **2 jumpers**, as on the C3 ([below](#esp8266-wemos-d1-mini)) | `ledclock-esp8266.yaml` (builds; not yet tried on a clock) |
 
 On the C3, **don't put both chains on RMT with small buffers**: the RMT driver refills its buffer from an interrupt, and with 48 symbols that is one interrupt per LED, 33.6 µs to answer. Under Wi-Fi load the answer comes late and the LEDs flicker, mostly green. Tested on our clock: [08](08-led-flicker.md). The ESP8266's DMA and UART methods are fed by hardware, not a per-LED interrupt.
@@ -71,7 +72,7 @@ The same conversion as the C3 (steps 1–3 and 5–6 above, jumpers included); o
 
 ### Without jumpers (4 wires)
 
-The prior art wired a D1 mini to all four resistors (GPIO5 → R6, GPIO4 → R1, GPIO14 → R2, GPIO12 → R11) with bit-banged output, which turns interrupts off while it sends and is the first thing Wi-Fi breaks. Four hardware outputs don't exist on an ESP8266; the best four would be:
+ThinkPadNL's original ([02](02-prior-art.md)) wired a D1 mini to all four resistors (GPIO5 → R6, GPIO4 → R1, GPIO14 → R2, GPIO12 → R11) with bit-banged output, which turns interrupts off while it sends and is the first thing Wi-Fi breaks. Four hardware outputs don't exist on an ESP8266; the best four would be:
 
 | Chain | Pin | Method | Cost |
 |---|---|---|---|
@@ -92,7 +93,7 @@ Firmware: four `neopixelbus` lights in the board file instead of `strip_a`/`stri
 - **ESP32-C3 pins:** keep data off strapping pins 2/8/9 and GPIO21; GPIO0–4 are the only ADC pins with Wi-Fi on (keep them for the NTC and light sensor).
 - **ESP8266 pins:** only GPIO3 (DMA) and GPIO2 (UART1) send LED data in hardware; anything else is bit-banged.
 - **OTA rollback (ESP32-C3):** after an update over Wi-Fi, leave it powered ~1 minute, or it rolls back.
-- **3.3 V data** is below the WS2812 spec (VIH = 0.7 × 5 V = 3.5 V). With short wires and a sound ground it works, as it did for the prior art. If a build glitches at high brightness anyway, a 74AHCT125 powered from 5 V on the data lines is the proper fix.
+- **3.3 V data** is below the WS2812 spec (VIH = 0.7 × 5 V = 3.5 V). With short wires and a sound ground it works, as it did for ThinkPadNL. If a build glitches at high brightness anyway, a 74AHCT125 powered from 5 V on the data lines is the proper fix.
 
 ## Testing
 

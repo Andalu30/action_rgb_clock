@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: flash-branch-and-verify
+expected_outcome: |
+  plan.md is a step-by-step plan to build fix/led-pair-order for the ESP32-C3 board with the real
+  secrets, OTA-flash it to 192.168.1.50, watch the boot until it is validated, compare saved settings
+  and presets before and after, and watch normal running; nothing was run against the device.

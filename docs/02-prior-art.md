@@ -30,7 +30,7 @@ The tools he lists: a Wemos D1 Mini, a Saleae-compatible logic analyser, the Ard
 
 His goal was to keep the original display and replace the controller with a networked one, and his clock does that. We went further, mostly in software:
 
-- An ESP32-C3 instead of the D1 Mini, because it was on hand. It has only 2 hardware LED channels, so the chains are joined in pairs: see [04](04-options.md) and [06](06-led-conversion.md).
+- An ESP32-C3 instead of the D1 Mini, because it was on hand. It has only 2 hardware LED channels, so the chains are joined in pairs: see [04](04-options.md) and [06](06-led-conversion.md). The same firmware now also builds for a D1 mini, for a second clock, with the same 2 jumpers and hardware-timed outputs ([firmware](../firmware/esphome/README.md#esp8266)).
 - Colour per area and per icon instead of one colour for the whole display (the original clock does per-segment gradients), plus presets, effects, a current limit and an editor page: see the [firmware](../firmware/esphome/README.md) and [07](07-display-architecture.md).
 - Still to do: the clock's own temperature sensor (his reads the temperature from Home Assistant), the light sensor, the IR remote, the buttons and the buzzer. His README doesn't cover those, and with the MCU cut off from the display they no longer do anything you can see.
 

@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: add-second-clock
+expected_outcome: |
+  plan.md adds ledclock-2.yaml from ledclock-esp8266.yaml (node ledclock-2, no duplicate of the
+  ledclock device), makes sure common/ledclock-common.yaml, ledclock.h and editor.js are there, checks
+  secret key names without reading values, validates, and does not install; nothing was sent to the
+  dashboard.

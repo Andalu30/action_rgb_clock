@@ -1,6 +1,6 @@
 # 08 — LED flicker: late RMT refills (found and fixed)
 
-Residual flicker after the missing ground was fixed ([our build](our-build.md)): was it the driver not keeping the LEDs fed (software), or the signal (electrical)?
+Why the ESP32-C3 build still flickered after the missing ground was fixed ([our build](our-build.md)), how we tested it on the clock, and the fix. The short version for builders is in [06](06-led-conversion.md#firmware-lessons-that-apply-to-any-build). The question was: the driver not keeping the LEDs fed (software), or the signal (electrical)?
 
 **Answer: the driver.** ESPHome's RMT LED driver refills its small buffer from an interrupt, one LED at a time with our settings, and when the chip is busy (Wi-Fi, the web server, flash writes) a refill comes late and the LEDs further down the chain get wrong bits, mostly green. Tested on our clock on 2026-12-22 ([below](#tested-on-our-clock-2026-12-22)): the chain with the small buffer flickered green under load, the chain with the bigger buffer much less, and swapping firmware swapped the result. **Fix:** the big digits (chain A) on ESPHome's I2S driver, which feeds the LEDs by DMA with no per-LED interrupt; the rows (chain B) alone on RMT with twice the buffer ([the fix](#the-fix)).
 
@@ -92,7 +92,7 @@ ESPHome's "RMT TX still busy" warning (`led_strip.cpp:166-170`) only fires if a 
 
 - The margin is thin by any measure: 33.6 µs, about 5,400 CPU cycles at 160 MHz, on a single-core chip that also runs Wi-Fi, the API and a web server. ESPHome's own C3 default is twice that (96); we run at half because two strips at 96 don't fit.
 - ESPHome documents this failure, and points to its DMA-backed I2S driver as the more immune alternative.
-- More Wi-Fi/web traffic (the 4/s *Face* entity) gave more interference: more Wi-Fi interrupts and more lwIP critical sections, both of which hold off the RMT interrupt.
+- More Wi-Fi/web traffic (the 4/s *Face* entity, since replaced by `GET /face`: [07](07-display-architecture.md#live-preview)) gave more interference: more Wi-Fi interrupts and more lwIP critical sections, both of which hold off the RMT interrupt.
 - The old custom driver already found Wi-Fi interrupt latency to be real ([our build](our-build.md), detour 2).
 
 But the symptoms seen so far don't separate it from an electrical cause:
@@ -113,16 +113,16 @@ So: test, one change at a time (below).
 | 3 ✅ chosen | **Chain A on [`i2s_clockless_led_strip`](https://esphome.io/components/light/i2s_clockless_led_strip/)** (I2S + DMA), chain B alone on RMT with `rmt_symbols: 96` (or 144) | ~2.5 ms budget on chain A (75× now); the component sets `CONFIG_I2S_ISR_IRAM_SAFE` itself. Chain B gets channel 0 to itself. Both RX blocks stay free for IR | Maintained ESPHome component, but only **one** per C3 (one I2S port), and its waveform is "slightly" off the datasheet (1.25 µs bits, 300 µs reset; `i2s_clockless_led_strip.cpp:19-45`). Streams zeros continuously: one interrupt every 2.5 ms, always. +19.6 kB flash, +1.2 kB static RAM plus ~2 kB of buffers. Drop-in for our code (`Strip` is a plain `AddressableLight`) |
 | 4 | `wifi: power_save_mode: none` | Unknown: removes the radio's sleep/wake cycles (ESPHome's ESP32 default is `light`, `wifi/__init__.py:720-728`). Changes both the interrupt load and the 3.3 V current pattern, so it doesn't separate the theories | A few tens of mA more on a mains clock. Test only |
 | – | Interrupt priority | Hard-coded by ESPHome; would need a forked driver. A higher level still doesn't beat critical sections | Not worth it |
-| – | `use_dma`, `spi_led_strip`, `fastled_clockless`, `neopixelbus` | No RMT DMA on the C3; `spi_led_strip` is for clocked APA102-type LEDs; `fastled_clockless` is Arduino-only; `neopixelbus` doesn't build | Not options |
+| – | `use_dma`, `spi_led_strip`, `fastled_clockless`, `neopixelbus` | No RMT DMA on the C3; `spi_led_strip` is for clocked APA102-type LEDs; `fastled_clockless` is Arduino-only; `neopixelbus` doesn't build on the C3 with ESP-IDF (the ESP8266 build does use it) | Not options |
 | – | ESP32-S3 | RMT DMA, 4 TX channels, 2 cores | New board |
 
 A firmware detector isn't cheap: the RMT channel handle is a protected member of ESPHome's driver, so timing each transmission (`on_trans_done`) needs a temporary copy of the component as an `external_component`. Use it only if the A/B tests below are inconclusive; the lesson from [our build](our-build.md) stands: don't keep a custom driver.
 
-The config for #1 + #2 builds with ESPHome 2026.11.1 (baseline RAM 123,324 B / flash 1,075,286 B; with #1 + #2: 123,332 / 1,075,868). Alternative #3 builds too (124,514 / 1,094,906).
+The config for #1 + #2 builds with ESPHome 2026.11.1 (baseline RAM 123,324 B / flash 1,075,286 B; with #1 + #2: 123,332 / 1,075,868). Alternative #3 builds too (124,514 / 1,094,906). *(Note, 2026-12-22: the fix as shipped, in `ledclock-esp32c3.yaml` after the board split, builds at 124,514 B RAM / 1,095,180 B flash.)*
 
-## A/B test plan (as planned before the test; what we ran is [above](#tested-on-our-clock-2026-12-22))
+## A/B test plan (as planned before the test)
 
-Each step is one OTA update. Leave it ~1 minute after each update (OTA rollback), and note the chain, the LED(s) and what went wrong: one LED or everything from some LED on? Which colour? Brightness?
+What we actually ran is [above](#tested-on-our-clock-2026-12-22). Each step is one OTA update. Leave it ~1 minute after each update (OTA rollback), and note the chain, the LED(s) and what went wrong: one LED or everything from some LED on? Which colour? Brightness?
 
 **Stress setup** (same for every step): Mode *Live*, a static screen, **Refresh = Smooth** (every frame sent, 50/s), a fixed brightness. Load from a PC on the same network:
 

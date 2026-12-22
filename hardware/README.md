@@ -1,6 +1,6 @@
 # Hardware notes
 
-Reference sheet for the clock. Photos are cropped and stripped of EXIF/GPS.
+Reference sheet for the clock's hardware, collected during the research ([01](../docs/01-usb-investigation.md)–[05](../docs/05-disassembly.md)). Photos are cropped and stripped of EXIF/GPS.
 
 ## Product
 
@@ -13,7 +13,7 @@ Reference sheet for the clock. Photos are cropped and stripped of EXIF/GPS.
 | Name on box | "RGB DIGITAL WALL CLOCK" | box |
 | Retailer | Action (EU discount chain), ~€9.95, article **3224328** | box, Action site |
 | Item no. (Schou) | **108779** | box label |
-| Order no. | ours **PODK1085520**; prior art's PODK1085513 | box label, [prior] |
+| Order no. | ours **PODK1085520**; ThinkPadNL's PODK1085513 | box label, [ThinkPadNL][prior] |
 | EAN | 5714988103244 | box label |
 | Manufacturer / importer | **Schou Company A/S**, Andreas Schous Vej 63, DK-6000 Kolding (schou.com). Made in China. | box label |
 | PCB | **EM3244 PCB VER:1.2, dated 2026.01.29**. Power board: EM3244-POWER PCB VER:1.2 | silkscreen |
@@ -107,11 +107,13 @@ Clean: [photos/pcb-back.jpg](photos/pcb-back.jpg)
 | R11 | temperature (1xx), °C, °F, DST, 1 unused | 20 | 1 |
 | **Total** | | **113** | |
 
-**Verified on our unit:** R6 #0 = `2A-1`, R6 #35 = **Mon** (last), R2 #0 = **D** indicator, R2 #24 = `8B`, the top of the month-tens "1" (last). The running clock confirms the rest of the map it uses: hours, minutes, colon, weekday, month/day, temperature digits. **Hour tens differs from the prior art:** 25–26 = top left (f), 27–28 = bottom left (e), checked LED by LED (their map has e/f swapped; it only shows when the digit is a "2"). Not yet exercised: PM, AL1/AL2, °C/°F, DST.
+**Verified on our unit:** R6 #0 = `2A-1`, R6 #35 = **Mon** (last), R2 #0 = **D** indicator, R2 #24 = `8B`, the top of the month-tens "1" (last). The running clock confirms the rest of the map it uses: hours, minutes, colon, weekday, month/day, temperature digits. **Hour tens differs from ThinkPadNL's map:** 25–26 = top left (f), 27–28 = bottom left (e), checked LED by LED (their map has e/f swapped; it only shows when the digit is a "2"). Not yet exercised: PM, AL1/AL2, °C/°F, DST.
 
-The order was first published by [prior]. Our map is written from scratch in [`firmware/esphome/ledclock.h`](../firmware/esphome/ledclock.h) (their repo has no license).
+**Not verified yet (2026-12-22):** which of the 2 LEDs in each big-digit segment is the top one (left in a, d and g). The map only says which segment an LED belongs to; the vertical rainbow effect suggests some pairs are reversed. See the [Plan](../README.md#plan).
 
-**ESP wiring (all 4 resistors removed):** GPIO10 → R6 pad, GPIO5 → R2 pad (LED side), jumpers Mon DOUT → R1 data and 8B DOUT → R11 data, plus 5 V and GND: [06](../docs/06-led-conversion.md).
+The order was first published by [ThinkPadNL][prior] ([02](../docs/02-prior-art.md)). Our map is written from scratch in [`firmware/esphome/ledclock.h`](../firmware/esphome/ledclock.h) (his repo has no licence).
+
+**ESP wiring (all 4 resistors removed):** GPIO10 → R6 pad, GPIO5 → R2 pad (LED side), jumpers Mon DOUT → R1 data and 8B DOUT → R11 data, plus 5 V and GND: [06](../docs/06-led-conversion.md). On an ESP8266 (D1 mini): GPIO3 (RX) instead of GPIO10 and GPIO2 (D4) instead of GPIO5 ([06](../docs/06-led-conversion.md#esp8266-wemos-d1-mini)).
 
 **Power budget:** 113 LEDs × ~60 mA ≈ 6.8 A worst case vs a 2 A PSU → the firmware limits current with ESPHome `power_estimation`: 900 mA (chain A) and 500 mA (chain B).
 
@@ -119,7 +121,7 @@ The order was first published by [prior]. Our map is written from scratch in [`f
 
 | Peripheral | Found | Part | MCU pin | ESP plan |
 |---|---|---|---|---|
-| LEDs (4 chains) | ✅ | WS2812-compatible 5050 | via R6/R1/R2/R11 2 data lines: R6 + R1 (jumper) on `i2s_clockless_led_strip`, R2 + R11 (jumper) on `esp32_rmt_led_strip` ([08](../docs/08-led-flicker.md)) |
+| LEDs (4 chains) | ✅ | WS2812-compatible 5050 | via R6/R1/R2/R11 | done: 2 data lines. C3: R6 + R1 (jumper) on `i2s_clockless_led_strip`, R2 + R11 (jumper) on `esp32_rmt_led_strip` ([08](../docs/08-led-flicker.md)). ESP8266: `neopixelbus` (DMA, UART1) |
 | Temperature | ✅ | NTC `RT` | ? (ADC) | `adc` + `resistance` + `ntc` (need the divider resistor value) |
 | Light sensor | ✅ | `CDS` SMD sensor | ? (ADC) | `adc` → auto-brightness |
 | IR receiver | ✅ | 3-pin module | ? | `remote_receiver`; the original remote keeps working |

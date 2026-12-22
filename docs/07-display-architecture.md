@@ -8,7 +8,7 @@ Code: [`ledclock.h`](../firmware/esphome/ledclock.h) (engine), [`common/ledclock
 
 | Area | What it had | What was missing | Now |
 |---|---|---|---|
-| Content per area | A short, arbitrary list per area | Minutes/hours/day/month/year/weekday on the top right; 12-hour time, weekday, day of year, week on the bottom right; month-day, year, weekday on the big digits; any number from Home Assistant | 12 / 12 / 11 options, plus **Value** everywhere |
+| Content per area | A short, arbitrary list per area | Minutes/hours/day/month/year/weekday on the top right; 12-hour time, weekday, day of year, week on the bottom right; month-day, year, weekday on the big digits; any number from Home Assistant | 12 / 12 / 11 options, **Value** in each |
 | Segment level | Only through the 7-segment font | Any segment pattern, any single LED, icon control | `{abg}` in any text; **drawn segments** (any of the 113 LEDs, saved in the preset); icon modes |
 | Icons | Hard-wired: PM ⇐ 12-hour, °C ⇐ temperature, M/D ⇐ date | Forcing them on, off or blinking | PM, °C/°F, M/D: Auto / On / Off / Blink (in presets) |
 | Colour | One colour + one effect for everything, Accent only for icons | Per-row colours | Colour per area (big, top right, bottom right, drawn): Display + effect / Accent / Display |
@@ -21,7 +21,7 @@ The preset model itself held up and is kept: entities are the live settings (so 
 
 ## Layers
 
-```
+```text
  entities ─► Settings / Status
                 │
    1  screen          render_live(): the three areas, icons, alternate view       ┐
@@ -53,7 +53,7 @@ The canvas no longer stores "on/off/icon" but **which layer and area lit each LE
 
 ### Positions
 
-`init_geometry()` places every LED in a 600 × 200 frame measured from [the front of the board](../hardware/photos/front-open-annotated.jpg): weekdays down the left edge (Mon at the top), HH:MM, the AL icons right of the minutes, the temperature row top right with °C/°F/DST at the edge, the date row bottom right with M and D underneath. Effects get *x* and *y* (0..1); the editor draws its preview with the same numbers, from its own copy of the LED map.
+`init_geometry()` places every LED in a 600 × 200 frame measured from [the front of the board](../hardware/photos/front-open-annotated.jpg): weekdays down the left edge (Mon at the top), HH:MM, the AL icons right of the minutes, the temperature row top right with °C/°F/DST at the edge, the date row bottom right with M and D underneath. Effects get *x* and *y* (0..1); the editor draws its preview with the same numbers, from its own copy of the LED map. A big-digit segment's 2 LEDs are placed side by side (a, d, g) or one above the other, assuming the first LED is the top or left one. That isn't verified, and some pairs look reversed: `place()` in `ledclock.h` and `BIG` in `editor.js` share the assumption (README [Plan](../README.md#plan)).
 
 ### Overlays
 
@@ -108,12 +108,13 @@ Saved settings and presets store **positions** in option lists and raw bytes:
 3. The internal effect `E_FLASH` sits at 100, clear of the selectable effects.
 4. Entity names never contain `/` (they are URL paths in the web API; ESPHome now warns, and from 2027.7 refuses).
 5. **Entity names never change**: on the ESP32 a saved value is keyed by a hash of the name, so a renamed entity starts from its default. On the ESP8266, adding or removing a saved setting resets the ones saved after it, once. What is saved where, and how full the ESP8266's store is: [09](09-saved-settings.md).
+6. **Where presets live.** ESP32: one ESPHome preferences entry per preset slot, plus one for the active preset and the schedule. ESP8266: ESPHome's own store there is 512 bytes in all, so `PresetStore` writes one image (meta, all 16 slots, the live settings presets cover, the NTP server) to two flash sectors of its own at 0x100000, alternately (`FlashPair`). The image's size is checked on load (the live settings are a `PresetData` too): changing the size of `PresetData` (rule 2) or of `Meta` (at most 8 bytes) makes what is stored invalid, so that would need a migration.
 
 ## Costs and limits
 
 - **Entities:** about 90. Clock-wide and per-preset settings are all entities because that is what Home Assistant and the web API can see; the editor groups them.
 - **Option lists** that change at runtime (presets) reach Home Assistant only when it reconnects.
 - **Wi-Fi:** the clock transmits entity changes (to the event stream and Home Assistant) and, only while an editor on screen asks, the face (about 1.4 KB/s). Nothing per frame.
-- **CPU:** the C3 has no FPU; effects do a few float operations per LED per frame (plasma uses a sine table). A 20 ms frame stays well within budget. The ESP8266 (80 MHz, no FPU either) runs at about half the C3's speed: its board file adds a **Loop time** sensor to check.
+- **CPU:** the C3 has no FPU; effects do a few float operations per LED per frame (plasma uses a sine table). A 20 ms frame stays well within budget. The ESP8266 (80 MHz, no FPU either) runs at about half the C3's speed: its board file adds **Free heap**, **Largest free block** and **Loop time** sensors to check.
 - **Fast content:** the canvas marks a chain *fast* when its content moves faster than Calm's 4 per second (the sync spinner, 11 steps a second): that chain is sent on every change while it lasts, like during an animation.
 - **Not done (yet):** per-weekday schedule entries, preset playlists (cycle through presets like WLED), per-LED colours, the board's sensors (temperature, light, IR, buttons, buzzer).

@@ -238,7 +238,8 @@ globals:
   - {id: g_temp_at, type: uint32_t, initial_value: '0'}    # when it arrived (0 = never)
   - {id: g_text_since, type: uint32_t, initial_value: '0'} # custom text changed (scroll start)
   - {id: g_value, type: float, initial_value: 'NAN'}       # from Home Assistant (set_value)
-  # Presets live in ledclock.h (PresetStore): one flash entry per slot. Messages and pop-ups:
+  # Presets live in ledclock.h (PresetStore): one flash entry per slot on the ESP32, two own
+  # flash sectors (FlashPair) on the ESP8266. Messages and pop-ups:
   # ledclock::overlays().
 
 script:
