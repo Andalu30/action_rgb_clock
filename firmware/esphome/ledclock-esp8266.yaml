@@ -27,6 +27,7 @@ substitutions:
   restore_layout: "false"
   restore_message: "false"
   restore_ntp: "false"
+  restore_accent2: ALWAYS_ON   # not saved by ESPHome: kept with the live settings (ledclock.h)
 
 packages:
   clock: !include common/ledclock-common.yaml

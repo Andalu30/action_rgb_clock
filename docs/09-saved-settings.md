@@ -12,11 +12,12 @@ Every setting that survives a reboot, where it lives on each board, how full eac
 | NTP server | ESPHome | **Our flash sectors** (since the sleep window; see [below](#the-esp8266s-esphome-store-128-words)) |
 | Message text | ESPHome | Not kept |
 | Display and Accent colour lights | ESPHome | ESPHome |
+| Accent colour 2 light | ESPHome | **Our flash sectors**, with the live settings (its colour only; the light is `ALWAYS_ON`, so ESPHome doesn't save it: `restore_accent2`) |
 | Everything else: sleep window, schedule times, timezone, 12-hour clock, messages and pop-up timings, countdown, Refresh… | ESPHome | ESPHome |
 | Not saved on purpose | Mode (always Live at boot), the test controls, Home Assistant's temperature and value, overlays, a running countdown | same |
 | Wi-Fi credentials (from `secrets.yaml`, or set later) | ESPHome | ESPHome |
 
-Two switches in the board files decide the ESP8266 column: `restore_layout`, `restore_message` and `restore_ntp` are `"true"` on the ESP32 (ESPHome saves those entities) and `"false"` on the ESP8266 (`ledclock.h` keeps them instead, or nothing does).
+Substitutions in the board files decide the ESP8266 column: `restore_layout`, `restore_message` and `restore_ntp` are `"true"` on the ESP32 (ESPHome saves those entities) and `"false"` on the ESP8266 (`ledclock.h` keeps them instead, or nothing does); `restore_accent2` is the light's restore mode (`RESTORE_DEFAULT_ON` / `ALWAYS_ON`).
 
 ## ESPHome's store
 
@@ -91,7 +92,7 @@ Each value takes its size rounded up to whole words, plus one checksum word. As 
 | Header | 16 | "LCP1", sequence number, FNV-1a checksum, size of the parts |
 | `Meta` | 8 | first boot done, active preset, the preset each schedule entry loads |
 | Slots | 2368 | 16 × `PresetData` |
-| Live settings | 148 | one `PresetData` (`live_record()`: colours and text, no lights) |
+| Live settings | 148 | one `PresetData` (`live_record()`: colours, text and Accent colour 2; not the Display and Accent lights) |
 | NTP server | 64 | the text, NUL-terminated (added 2026-12-22) |
 | `SchedMore` | 4 | the preset schedule entries 5–8 load (added 2026-12-22) |
 

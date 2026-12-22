@@ -45,10 +45,10 @@ The canvas no longer stores "on/off/icon" but **which layer and area lit each LE
 
 | Paint | Colour |
 |---|---|
-| area | that area's colour mode: Display + effect, Accent, or Display without effect |
-| icon | the "Icons colour" mode (Display + effect / Accent / Display); an icon listed in "Icons in digit colour" takes its home area's mode instead |
+| area | that area's colour mode: Display + effect, Accent, Display without effect, or Accent 2 |
+| icon | the "Icons colour" mode (Display + effect / Accent / Display / Accent 2); an icon listed in "Icons in digit colour" takes its home area's mode instead |
 | drawn | the "Drawn segments colour" mode |
-| overlay *k* | its own: an RGB colour, Accent, or (default) the area's paint is used instead |
+| overlay *k* | its own: an RGB colour, Accent, Accent 2, or (default) the area's paint is used instead |
 | (hourly show) | every LED takes the effect |
 
 ### Positions
@@ -88,6 +88,8 @@ Why a window and not a schedule entry: it is worked out from the time every seco
 Every icon LED is in one table (`ICONS` in `ledclock.h`: name, LED, home area). The home area is the digits it sits next to: weekdays, PM, both colon dots and AL1/AL2 → big digits; °C, °F, DST → top right; M, D → bottom right. **Icons in digit colour** is a list of names (`COLON-TOP M D`, also `COLON`, `DAYS`, `ALL`); a listed icon is coloured like its home area, the rest take the **Icons colour**. The same names (and parser) serve messages on the icons area. Saved in presets with the colours: 3 bytes, one bit per icon (17 icons).
 
 The Icons colour select replaced the "Accent colour on icons" switch and reuses its preset byte (0 = effect, 1 = accent, as the switch stored them; 2 = Display colour is new). The old switch also ignored Accent with the Gradient effect; the select doesn't.
+
+**Accent colour 2** (2026-12-22) is option 3 of every colour-per-area select, which fits the 2 bits per area presets already had. Its colour takes 3 of `PresetData`'s spare bytes, with a new flag, `PF_ACCENT2`, saying they hold one: presets saved before it existed have zeros there and leave Accent colour 2 as it is (without the flag, loading them would turn it black). The gradient effects still mix the Display and the first Accent colour.
 
 Per-LED colours are not stored (a preset has a colour per area and one for the drawing); a full RGB per LED would be 339 bytes per preset.
 

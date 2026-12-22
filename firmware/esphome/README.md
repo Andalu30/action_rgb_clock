@@ -97,7 +97,7 @@ Everything else (editor and live preview, time-sync diagnostics, presets, effect
 
   **Icons:** PM, °C/°F and M/D each have a mode: *Auto* (PM with 12-hour time after noon; °C/°F with the temperature on the top right; M and D with the month/day on the bottom right), *On*, *Off*, *Blink*. Weekday LEDs on/off, Colon blink/on/off, DST icon off/daylight saving/time synced, Alarm 1/2 on/off as before.
 
-  **Icon colours:** lit icons take the **Icons colour** (Display colour + effect, Accent colour, or Display colour without the effect, like the areas). Any single icon can instead belong to the digits next to it and take *their* colour (**Icons in digit colour**): weekdays, PM, each colon dot on its own and AL1/AL2 go with the big digits; °C, °F and DST with the top right; M and D with the bottom right. So a colon can match the digits while the weekdays stay in the accent colour, or just the top dot can. In the editor: one chip per icon. As text: names separated by spaces, `MON`…`SUN PM COLON-TOP COLON-BOTTOM AL1 AL2 C F DST M D` (also `COLON` for both dots, `DAYS`, `ALL`).
+  **Icon colours:** lit icons take the **Icons colour** (Display colour + effect, Accent colour, Display colour without the effect, or Accent colour 2, like the areas). Any single icon can instead belong to the digits next to it and take *their* colour (**Icons in digit colour**): weekdays, PM, each colon dot on its own and AL1/AL2 go with the big digits; °C, °F and DST with the top right; M and D with the bottom right. So a colon can match the digits while the weekdays stay in the accent colour, or just the top dot can. In the editor: one chip per icon. As text: names separated by spaces, `MON`…`SUN PM COLON-TOP COLON-BOTTOM AL1 AL2 C F DST M D` (also `COLON` for both dots, `DAYS`, `ALL`).
 
   **Milliseconds:** no refresh rate can show them truthfully (at 50 frames a second the tens only ever show even digits and the ones barely move), so **Milliseconds** can be *Real* or *Simulated*: the hundreds stay real, the tens step through every digit and the ones are random, so it reads like a fast counter. Either way, use Refresh *Calm digits, fast rows* or *Smooth* for it; with *Calm* the row changes 4 times a second.
 
@@ -148,7 +148,7 @@ What a preset saves:
 |---|---|
 | Layout: big digits, date row, small row, milliseconds (real / simulated), weekday LEDs, colon, DST icon, PM / °C°F / M D icon modes, drawn segments | always |
 | Behaviour: animation and its time, alternate view (areas, every, for), on the hour | always |
-| Effect, effect speed, Display colour, Accent colour, colour per area (big digits, top right, bottom right, drawn segments, icons), icons in digit colour | if **Preset includes colours** is on when saving |
+| Effect, effect speed, Display colour, Accent colour, Accent colour 2, colour per area (big digits, top right, bottom right, drawn segments, icons), icons in digit colour | if **Preset includes colours** is on when saving |
 | Display brightness | if **Preset includes brightness** is on when saving |
 | Custom text | when one of its areas shows the custom text |
 
@@ -189,7 +189,7 @@ With **Refresh: Calm**, a chain is sent every frame while it animates (or during
 Text on top of the screen for a while, not saved: on the big digits, the top right, the bottom right, the whole face (everything else off), or the icons (names: `AL1 AL2 PM C F DST M D COLON MON … SUN`). Each covers only its area; the rest of the face keeps running. In the area's colour, the Accent colour or any colour, optionally blinking; for some seconds or until cleared. A text longer than its area scrolls (at least one full pass). Pop-ups (timezone and preset names) sit above messages; when they end the message is back.
 
 - **Home Assistant:** `show_message`, `show_text`, `clear_messages` ([actions](#home-assistant-actions)).
-- **Entities** (also the editor's Messages card): **Message** (text), **Message area**, **Message for** (seconds, 0 = until cleared), **Message style** (normal / accent / blinking / both), **Show message**, **Clear messages**.
+- **Entities** (also the editor's Messages card): **Message** (text), **Message area**, **Message for** (seconds, 0 = until cleared), **Message style** (normal / accent / blinking / accent + blinking / accent 2 / accent 2 + blinking), **Show message**, **Clear messages**.
 
 ## Schedule
 
@@ -219,7 +219,7 @@ Settings are saved and survive reboots, except Mode and the test controls.
 | Messages | Message · Message area · Message for · Message style · Show message · Clear messages |
 | Layout | Big digits · Date row · Milliseconds (real / simulated) · Small row · Weekday LEDs · Colon (blink/on/off) · DST icon (off / daylight saving / time synced) · PM icon · °C and °F icons · M and D icons (auto / on / off / blink) · Drawn segments · Alarm 1 icon · Alarm 2 icon |
 | Behaviour | Animation (off / fade / roll) · Animation time · Alternate big digits / date row / small row · Alternate every · Alternate for · On the hour (nothing / flash / rainbow) |
-| Colours and effects | **Effect** (below) · Effect speed · **Accent colour** light · Big digits / Top right / Bottom right / Drawn segments / Icons colour (Display + effect, Accent, Display without effect) · Icons in digit colour |
+| Colours and effects | **Effect** (below) · Effect speed · **Accent colour** light · **Accent colour 2** light · Big digits / Top right / Bottom right / Drawn segments / Icons colour (Display + effect, Accent, Display without effect, Accent 2) · Icons in digit colour |
 | Sleep | Sleep schedule · Sleep at · Wake at · While asleep · Brightness while asleep · Sleep now · Wake now · Asleep |
 | Schedule | Schedule 1–8 at · Schedule 1–8 preset (*Off* = empty) |
 | Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Spinner while syncing · Sync time now · Manual sync shows · Sync display for · Last time sync · Time source · Time correction · Clock drift ([time sync](#time-sync)) |
@@ -240,7 +240,7 @@ Home Assistant names them after the node name, with `_` for `-`: `esphome.ledclo
 | Action | What |
 |---|---|
 | `esphome.ledclock_show_message` (`message`, `seconds`) | Text on the big digits for `seconds` (at least one full scroll; 0 = just that); the rest of the face stays |
-| `esphome.ledclock_show_text` (`message`, `area`, `seconds`, `color`, `blink`) | Text on any area for `seconds` (0 = until cleared): `area` = `big`, `top`, `bottom`, `face`, `icons`; `color` = `""` (the area's), `accent`, `#rrggbb` or red / green / blue / white / yellow / orange / purple / cyan / pink; `blink` true/false. `{abg}` = raw segments |
+| `esphome.ledclock_show_text` (`message`, `area`, `seconds`, `color`, `blink`) | Text on any area for `seconds` (0 = until cleared): `area` = `big`, `top`, `bottom`, `face`, `icons`; `color` = `""` (the area's), `accent`, `accent2`, `#rrggbb` or red / green / blue / white / yellow / orange / purple / cyan / pink; `blink` true/false. `{abg}` = raw segments |
 | `esphome.ledclock_clear_messages` (`area`) | Remove messages from an area (`""` or `all`: every area) |
 | `esphome.ledclock_set_value` (`value`) | The number areas set to *Value* show. Kept until replaced |
 | `esphome.ledclock_set_temperature` (`celsius`) | Temperature for the temperature fields. Shown as `--` if none arrived in 30 min |

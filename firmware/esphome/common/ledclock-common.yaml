@@ -43,6 +43,9 @@ substitutions:
   # The NTP server. ESP8266: "false": ledclock.h keeps it in its own flash sectors instead, to
   # leave room in ESPHome's store for settings like the sleep window (docs/09-saved-settings.md).
   restore_ntp: "true"
+  # Accent colour 2: ESPHome keeps it (RESTORE_DEFAULT_ON). ESP8266: "ALWAYS_ON": ESPHome doesn't
+  # save it (no room); ledclock.h keeps its colour with the live settings instead.
+  restore_accent2: RESTORE_DEFAULT_ON
 
 esphome:
   name: ${name}
@@ -92,6 +95,7 @@ esphome:
           c.speed = id(n_speed);
           c.display = id(display_light);
           c.accent = id(accent_light);
+          c.accent2 = id(accent2_light);
           c.text = id(txt_custom);
           c.name = id(txt_preset_name);
           c.status = id(ts_preset_status);
@@ -146,8 +150,8 @@ api:
             using namespace ledclock;
             overlays().show(OA_BIG, OS_MESSAGE, PRIORITY_MESSAGE, message, (uint32_t) std::max<int32_t>(1, seconds));
     # Text on any area. area: big | top | bottom | face | icons (icons: names like "AL1 PM DST").
-    # color: "" (the area's), "accent", "#rrggbb" or red/green/blue/white/yellow/orange/purple/
-    # cyan/pink. In the text, {abg} is one digit with segments a, b and g lit.
+    # color: "" (the area's), "accent", "accent2", "#rrggbb" or red/green/blue/white/yellow/
+    # orange/purple/cyan/pink. In the text, {abg} is one digit with segments a, b and g lit.
     - action: show_text
       variables: {message: string, area: string, seconds: int, color: string, blink: bool}
       then:
@@ -248,13 +252,16 @@ script:
           event: esphome.${ha_name}_countdown_done
 
 output:
-  # Virtual outputs behind the Display and Accent lights (they only hold colours).
+  # Virtual outputs behind the Display and the two Accent lights (they only hold colours).
   - {platform: template, id: out_r, type: float, write_action: [lambda: '']}
   - {platform: template, id: out_g, type: float, write_action: [lambda: '']}
   - {platform: template, id: out_b, type: float, write_action: [lambda: '']}
   - {platform: template, id: acc_r, type: float, write_action: [lambda: '']}
   - {platform: template, id: acc_g, type: float, write_action: [lambda: '']}
   - {platform: template, id: acc_b, type: float, write_action: [lambda: '']}
+  - {platform: template, id: acc2_r, type: float, write_action: [lambda: '']}
+  - {platform: template, id: acc2_g, type: float, write_action: [lambda: '']}
+  - {platform: template, id: acc2_b, type: float, write_action: [lambda: '']}
 
 light:
   - platform: rgb
@@ -280,6 +287,19 @@ light:
     restore_mode: RESTORE_DEFAULT_ON
     initial_state: {state: true, red: 0%, green: 40%, blue: 100%}
     web_server: {sorting_group_id: grp_effects, sorting_weight: 3}
+  # A second accent: any area, the icons, drawn segments or a message can take it. Only its
+  # colour counts (at the Display brightness), like the Accent colour.
+  - platform: rgb
+    id: accent2_light
+    name: Accent colour 2
+    icon: mdi:palette-outline
+    red: acc2_r
+    green: acc2_g
+    blue: acc2_b
+    gamma_correct: 1.0
+    restore_mode: ${restore_accent2}
+    initial_state: {state: true, red: 100%, green: 35%, blue: 0%}
+    web_server: {sorting_group_id: grp_effects, sorting_weight: 3.5}
 
   # The LED chains (strip_a, strip_b) are in the board file: they need the board's LED driver.
 
@@ -655,7 +675,7 @@ select:
 
   # ---------------------------------------------------------------- area colours
   # Colour per area (saved in presets with the colours): the Display colour with the effect,
-  # the Accent colour, or the Display colour without the effect.
+  # the Accent colour, the Display colour without the effect, or Accent colour 2.
   - platform: template
     id: sel_big_colour
     name: Big digits colour
@@ -663,7 +683,7 @@ select:
     entity_category: config
     optimistic: true
     restore_value: ${restore_layout}
-    options: ["Display colour + effect", "Accent colour", "Display colour"]
+    options: ["Display colour + effect", "Accent colour", "Display colour", "Accent colour 2"]
     initial_option: "Display colour + effect"
     web_server: {sorting_group_id: grp_effects, sorting_weight: 5}
   - platform: template
@@ -673,7 +693,7 @@ select:
     entity_category: config
     optimistic: true
     restore_value: ${restore_layout}
-    options: ["Display colour + effect", "Accent colour", "Display colour"]
+    options: ["Display colour + effect", "Accent colour", "Display colour", "Accent colour 2"]
     initial_option: "Display colour + effect"
     web_server: {sorting_group_id: grp_effects, sorting_weight: 6}
   - platform: template
@@ -683,7 +703,7 @@ select:
     entity_category: config
     optimistic: true
     restore_value: ${restore_layout}
-    options: ["Display colour + effect", "Accent colour", "Display colour"]
+    options: ["Display colour + effect", "Accent colour", "Display colour", "Accent colour 2"]
     initial_option: "Display colour + effect"
     web_server: {sorting_group_id: grp_effects, sorting_weight: 7}
   - platform: template
@@ -693,7 +713,7 @@ select:
     entity_category: config
     optimistic: true
     restore_value: ${restore_layout}
-    options: ["Display colour + effect", "Accent colour", "Display colour"]
+    options: ["Display colour + effect", "Accent colour", "Display colour", "Accent colour 2"]
     initial_option: "Accent colour"
     web_server: {sorting_group_id: grp_effects, sorting_weight: 8}
   # Lit icons (weekdays, PM, colon, AL1/AL2, °C/°F, DST, M/D), except those listed in "Icons in
@@ -705,7 +725,7 @@ select:
     entity_category: config
     optimistic: true
     restore_value: ${restore_layout}
-    options: ["Display colour + effect", "Accent colour", "Display colour"]
+    options: ["Display colour + effect", "Accent colour", "Display colour", "Accent colour 2"]
     initial_option: "Display colour + effect"
     web_server: {sorting_group_id: grp_effects, sorting_weight: 4}
 
@@ -740,7 +760,7 @@ select:
     entity_category: config
     optimistic: true
     restore_value: true
-    options: ["Normal", "Accent colour", "Blinking", "Accent colour, blinking"]
+    options: ["Normal", "Accent colour", "Blinking", "Accent colour, blinking", "Accent colour 2", "Accent colour 2, blinking"]
     initial_option: "Normal"
     web_server: {sorting_group_id: grp_messages, sorting_weight: 4}
 
@@ -1209,10 +1229,12 @@ button:
     on_press:
       - lambda: |-
           using namespace ledclock;
-          const int style = id(sel_msg_style).active_index().value_or(0);   // bit 0: accent, bit 1: blink
+          // 0-3: bit 0 accent, bit 1 blink; then 4 accent 2, 5 accent 2 blinking (added later)
+          const int style = id(sel_msg_style).active_index().value_or(0);
+          const uint8_t colour = style >= 4 ? OC_ACCENT2 : style & 1 ? OC_ACCENT : OC_AREA;
+          const bool blink = style >= 4 ? style == 5 : (style & 2) != 0;
           overlays().show(id(sel_msg_area).active_index().value_or(OA_BIG), OS_MESSAGE, PRIORITY_MESSAGE,
-                          id(txt_msg).state, (uint32_t) id(n_msg_for).state, style & 1 ? OC_ACCENT : OC_AREA,
-                          Color::BLACK, (style & 2) != 0);
+                          id(txt_msg).state, (uint32_t) id(n_msg_for).state, colour, Color::BLACK, blink);
     web_server: {sorting_group_id: grp_messages, sorting_weight: 5}
   - platform: template
     name: Clear messages
@@ -1522,6 +1544,9 @@ interval:
             L.main = c;
             L.level = level;
             const auto &av = id(accent_light).current_values;   // its colour, at the Display brightness
+            const auto &a2 = id(accent2_light).current_values;
+            L.accent2 = Color((uint8_t) (a2.get_red() * level), (uint8_t) (a2.get_green() * level),
+                              (uint8_t) (a2.get_blue() * level));
             L.accent = Color((uint8_t) (av.get_red() * level), (uint8_t) (av.get_green() * level),
                              (uint8_t) (av.get_blue() * level));
             L.icon_colour = id(sel_icon_colour).active_index().value_or(AC_EFFECT);
