@@ -35,13 +35,14 @@ His repository has no licence, so we didn't copy his code: the firmware here is 
 | ESP32-C3 driving all LEDs | ✅ ESPHome's own drivers (I2S + DMA for chain A, RMT for chain B), chains joined in pairs by 2 jumpers; no flicker under load | [06](docs/06-led-conversion.md) · [08](docs/08-led-flicker.md) |
 | Clock firmware | ✅ Layered display: presets you save and load (like WLED; 7 built in) with a daily schedule, a nightly sleep window (dark except messages, configurable), segment-level control (raw segments, drawn segments, icon modes), colour per area and per icon (each colon dot can follow the digits or the icons), simulated milliseconds, a spinner while syncing (and on demand, with time-sync diagnostics), 14 position-aware effects, messages on any area from Home Assistant, an editor page with a live preview, animations, alternate views, countdown, scrolling text, timezones, calm (low-flicker) refresh, Home Assistant actions; separate test mode | [firmware](firmware/esphome/README.md) |
 | Buzzer | ✅ on the ESP32-C3 (GPIO7 → R9): countdown beep, tunes from Home Assistant | [10](docs/10-buzzer.md) |
-| Temperature, light sensor, IR, buttons | 🔍 found on the PCB; pins still to trace | [hardware](hardware/README.md#peripherals-status) |
+| Light sensor | 🟡 on the ESP32-C3 (GPIO3 → R3): reads the room; auto brightness built, still to test in use | [11](docs/11-light-sensor.md) |
+| Temperature, IR, buttons | 🔍 found on the PCB; still to trace | [hardware](hardware/README.md#peripherals-status) |
 | ESP8266 (second unit) | 🔧 builds from the same code: Wemos D1 mini, 2 jumpers, `neopixelbus` (DMA + UART1); not yet tried on a clock | [firmware](firmware/esphome/README.md#esp8266) · [06](docs/06-led-conversion.md#esp8266-wemos-d1-mini) |
 
 ## Docs
 
 - **Research, in order:** [01 USB](docs/01-usb-investigation.md) · [02 ThinkPadNL's original](docs/02-prior-art.md) · [03 MCU](docs/03-mcu-m9f6820.md) · [04 options](docs/04-options.md) · [05 disassembly](docs/05-disassembly.md) · [hardware reference](hardware/README.md)
-- **How to convert it:** [06 LED conversion](docs/06-led-conversion.md) (wiring, jumpers, checks, testing) · [firmware](firmware/esphome/README.md) · [07 display architecture](docs/07-display-architecture.md) · [09 saved settings](docs/09-saved-settings.md) · [10 buzzer](docs/10-buzzer.md)
+- **How to convert it:** [06 LED conversion](docs/06-led-conversion.md) (wiring, jumpers, checks, testing) · [firmware](firmware/esphome/README.md) · [07 display architecture](docs/07-display-architecture.md) · [09 saved settings](docs/09-saved-settings.md) · [10 buzzer](docs/10-buzzer.md) · [11 light sensor](docs/11-light-sensor.md)
 - **Our build:** [quirks of our unit and the detours we took](docs/our-build.md). Kept separate so the guide stays the clean path.
 - **LED flicker:** [08 why the LEDs flickered and the fix](docs/08-led-flicker.md), tested on the clock.
 - **Working with AI agents:** [AGENTS.md](AGENTS.md), the primer for AI coding agents; also [CLAUDE.md](CLAUDE.md) and the project skills in [`.claude/skills/`](.claude/skills/).
@@ -57,6 +58,7 @@ Remove R6/R1/R2/R11, check every chain has ground and 5 V, then:
 | GPIO5 | R2 pad, LED side | B: date row (25) |
 | 8B LED DOUT | R11 data (pad, J6 or first temperature LED) | B: temperature row, °C/°F, DST (20) |
 | GPIO7 | R9, the end away from Q3 | the buzzer, optional ([10](docs/10-buzzer.md)) |
+| GPIO3 | R3, the end at the light sensor | the light sensor, optional ([11](docs/11-light-sensor.md)) |
 | 5V / G | `POWER/+` / GND | don't plug the ESP's USB in at the same time |
 
 With an ESP32-S3 or classic ESP32 (4+ RMT channels), you could wire all four pads directly instead, with a board file of your own (no ready-made one here). Details: [06](docs/06-led-conversion.md#choose-the-wiring).
@@ -96,6 +98,7 @@ docs/
   08-led-flicker.md           why the LEDs flickered (late RMT refills) and the fix, tested on the clock
   09-saved-settings.md        what is saved where on each board, and how full the ESP8266's store is
   10-buzzer.md                the clock's own buzzer: wiring, response curve, firmware
+  11-light-sensor.md          the clock's own light sensor: wiring, readings, auto brightness
   our-build.md                our unit: quirks, detours, lessons, timeline
 hardware/
   README.md                   reference sheet: product, PCB, LED map, peripherals
@@ -131,9 +134,11 @@ tools/
 - [ ] **Fix the LED order inside big-digit segments.** The vertical rainbow (visible now that the flicker is gone) shows some LEDs out of place: the 28 big-digit segments have 2 LEDs each, and the position map assumes the first LED of each pair is the top one (left in a, d, g). That was never checked; the [LED map](docs/06-led-conversion.md#the-led-chains) check only confirmed which segment each LED is in. Plan: a test pattern lighting each pair's first LED red and second blue (red should be top/left everywhere), one look at the clock, then swap the reversed pairs in `ledclock.h` (`HOUR_TENS` … `MIN_ONES`) **and** `editor.js` (`BIG`), which share the mistake, so the editor preview can't show it. Only effect positions and the preview change; digits, Roll and Fade light both LEDs together
 - [ ] Second unit (ESP8266, D1 mini): wire, flash, test presets across power cuts and OTA, heap and loop time
 - [ ] Test: Bluetooth proxy on the C3 clock only (`esp32_ble_tracker` + `bluetooth_proxy`, passive scanning first; the ESP8266 has no BLE). Re-run the [08](docs/08-led-flicker.md) flicker check watching chain B (the rows, still on RMT), watch free heap and loop time for a day, check RAM and flash headroom. If the rows glitch: chain B at 144 RMT symbols, or the proxy behind a switch
-- [ ] Trace temperature sensor, light sensor, IR receiver, buttons to MCU pins; measure the NTC divider
+- [ ] **Light sensor, next (planned for the morning of 2026-12-30, with sunlight):** shield it from the LEDs with tape or foam, measure what still leaks in, measure daylight, calibrate, then try auto brightness and learning ([steps](docs/11-light-sensor.md#still-to-do))
+- [ ] Trace temperature sensor, IR receiver, buttons; measure the NTC divider
 - [x] Buzzer: traced, wired and measured, countdown beep and tunes ([10](docs/10-buzzer.md))
-- [ ] Add them to ESPHome: temperature on its row, auto-brightness, remote, buttons, alarm
+- [x] Light sensor: traced, wired, read in two ranges; auto brightness in the firmware, off by default ([11](docs/11-light-sensor.md))
+- [ ] Add the rest to ESPHome: temperature on its row, remote, buttons, alarm
 - [ ] Reinforce the USB-C daughterboard, reassemble
 
 ## How this was made

@@ -54,7 +54,7 @@ Build size with ESPHome 2026.11.1 (as of 2026-12-22, as `esphome compile` report
 - **OTA rollback (ESP32-C3):** after an update over Wi-Fi, leave the clock powered **~1 minute** until the log says `Boot seems successful`. A reset before that makes the bootloader roll back to the previous firmware.
 - **Don't flood the web server:** dozens of requests a second (a script, a scanner) can starve the main loop until the watchdog resets the clock ([docs/08](../../docs/08-led-flicker.md#side-finding-a-flood-of-web-requests-resets-the-clock)). The editor (2 a second) and Home Assistant are fine. Seen on the C3; expect the same or worse on the ESP8266.
 - **Two 5 V sources:** the ESP board is powered from the clock's 5 V. Don't plug its USB in at the same time unless the board has a diode on VBUS.
-- **C3 pins:** keep LED data off the strapping pins (GPIO2/8/9) and GPIO21 (boot log). GPIO0–4 are the only ADC pins usable with Wi-Fi on: reserved for the NTC and light sensor.
+- **C3 pins:** keep LED data off the strapping pins (GPIO2/8/9) and GPIO21 (boot log). GPIO0–4 are the only ADC pins usable with Wi-Fi on: GPIO3 reads the light sensor, keep one for the NTC.
 - **Time:** ESPHome 2026 doesn't set libc's `TZ` on the ESP32, so `localtime()` returns UTC. Use ESPHome's `epoch_to_local_tm()` with `get_global_tz()` (as `ledclock.h` does, on every board).
 - The editor may flag `!secret` / `!lambda` as unknown YAML tags; ESPHome handles them fine.
 
@@ -220,7 +220,7 @@ Settings are saved and survive reboots, except Mode and the test controls.
 
 | Group | Entities |
 |---|---|
-| Display | **Display** light (colour, brightness, on/off for every mode) · **Mode** · **Preset** · **Refresh** · **Custom text** (scrolls if longer than its field) · **Show IP address** button |
+| Display | **Display** light (colour, brightness, on/off for every mode) · **Mode** · **Preset** · **Refresh** · **Custom text** (scrolls if longer than its field) · **Show IP address** button · C3 only: Auto brightness, learns, minimum, dark level, bright level, Set dark level, Set bright level, Light level, Auto brightness now ([docs/11](../../docs/11-light-sensor.md)) |
 | Presets | Preset name · Save preset · Rename preset · Delete preset · Restore built-in presets · Preset includes colours · Preset includes brightness · Preset name for · Preset status |
 | Countdown | Countdown minutes · Countdown seconds · Countdown start · Countdown pause · Countdown reset · Countdown shows on · Countdown beep (C3 only) · Countdown state (idle / running / paused / done) |
 | Messages | Message · Message area · Message for · Message style · Show message · Clear messages |
@@ -347,10 +347,11 @@ The steps:
 - **Brightness:** limited by `power_estimation` (900 + 500 mA), not by a colour cap (a `color_correct` cap is applied before gamma and ends up far too dim).
 - **Our unit:** two LEDs are missing (the temperature "1"), set with `temp_hundreds_removed: "2"` and `chain_b_leds: "43"` in its board file; `show_skipping()` leaves them out. Its board file also holds GPIO6 low as a spare pin (it carried data in an earlier wiring).
 - **Buzzer** (C3 only): `ledc` on GPIO7 + `rtttl`, all in the board file, which adds the beep to the common file's `countdown_done` script with `!extend` ([docs/10](../../docs/10-buzzer.md)).
+- **Auto brightness** (C3 only): the board file reads the sensor and sets the global `g_auto_level` (0–1), which the 20 ms loop applies in Live before the sleep cap. The learning is `LightLearner` in `ledclock.h` ([docs/11](../../docs/11-light-sensor.md)).
 
 ## Ideas
 
 - **Presets, later:** schedule entries per weekday; per-row colours; a preset playlist (cycle through presets, like WLED's).
-- **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. Light sensor → `adc` → auto-brightness. IR receiver → `remote_receiver` (the C3's RMT RX channels and memory blocks 2–3 are still free: chain B's RMT uses blocks 0–1, chain A is on I2S). Buttons → `binary_sensor` (switch screens).
+- **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. IR receiver → `remote_receiver` (the C3's RMT RX channels and memory blocks 2–3 are still free: chain B's RMT uses blocks 0–1, chain A is on I2S). Buttons → `binary_sensor` (switch screens).
 - PM icon as a "Wi-Fi lost" warning.
 - Time: with no network, expect ~1–3 s/day drift (**Clock drift** measures yours); DST keeps working offline once synced. Milliseconds are a show-off: NTP is only good to ±10–50 ms.

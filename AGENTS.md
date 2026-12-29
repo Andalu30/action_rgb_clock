@@ -19,8 +19,9 @@ ESPHome firmware and a write-up for the **Action "RGB Digital Wall Clock"** (113
 | `firmware/esphome/ledclock.h` | Display engine: LED map, font, layers, effects, presets, ESP8266 flash store |
 | `firmware/esphome/editor.js` | The editor page the clock serves (`web_server: js_include`) |
 | `firmware/esphome/requirements.txt` | The ESPHome version everything is built and tested with |
-| `docs/01`–`10`, `docs/our-build.md` | Research, the conversion guide, display architecture, the flicker investigation, what is saved where, the buzzer, our unit's history |
+| `docs/01`–`11`, `docs/our-build.md` | Research, the conversion guide, display architecture, the flicker investigation, what is saved where, the buzzer, the light sensor, our unit's history |
 | `tools/saved_settings.py` | Adds up what a board saves in ESPHome's store; the ESP8266's 128 words overflow silently ([docs/09](docs/09-saved-settings.md)) |
+| `tools/light_leak.py` | Measures how much of the clock's own light reaches its light sensor ([docs/11](docs/11-light-sensor.md)) |
 | `hardware/README.md` | Reference sheet: PCB, LED map, peripherals |
 | `.claude/skills/` | Project skills: [flash and verify](.claude/skills/clock-flash-verify/SKILL.md), [dashboard upload](.claude/skills/clock-dashboard-upload/SKILL.md), and proposals ([index](.claude/skills/README.md)) |
 | `.github/workflows/ci.yml` | CI: both boards compile, no warnings in our code, the saved settings fit, `editor.js` parses |
@@ -58,13 +59,14 @@ python ../../tools/saved_settings.py ledclock-esp8266.yaml --no-generate   # aft
 | Chain A: R6 → jumper → R1, 68 LEDs | GPIO10, `i2s_clockless_led_strip` (I2S + DMA) | GPIO3, `neopixelbus` DMA |
 | Chain B: R2 → jumper → R11, 45 LEDs (43 on our unit) | GPIO5, `esp32_rmt_led_strip`, `rmt_symbols: 96` | GPIO2, `neopixelbus` UART1 |
 | Buzzer: R9 (end away from Q3) | GPIO7, `ledc` + `rtttl`, passive, loudest ~4.15 kHz ([docs/10](docs/10-buzzer.md)) | not wired |
+| Light sensor: R3 (end at the sensor) | GPIO3, `adc` in two ranges (with and without the pin's pull-down); auto brightness, off by default, not yet tested in use ([docs/11](docs/11-light-sensor.md)) | not wired |
 | Presets | ESPHome preferences (NVS) | Two flash sectors of our own at 0x100000 (`FlashPair`), with the schedule, the live settings presets cover and the NTP server |
 | Other saved settings | ESPHome preferences (NVS), no practical limit | ESPHome's store: 512 bytes (128 words), nearly full; check with `tools/saved_settings.py` |
 
 - WS2812, GRB. Big digits: 2 LEDs per segment; small digits and icons: 1.
 - Our unit is missing the temperature hundreds "1": `temp_hundreds_removed: "2"`, `chain_b_leds: "43"`. An intact board: `"0"`, `"45"`.
 - **Why I2S on chain A:** ESPHome's RMT driver refills its buffer from an interrupt; with small buffers, Wi-Fi load made refills late and the LEDs flickered green. Found and fixed by A/B on the clock: [docs/08](docs/08-led-flicker.md). Don't put both C3 chains back on RMT with small buffers.
-- C3 pins: keep LED data off strapping pins 2/8/9 and GPIO21; GPIO0–4 are the only ADC pins with Wi-Fi on (reserved for the NTC and light sensor).
+- C3 pins: keep LED data off strapping pins 2/8/9 and GPIO21; GPIO0–4 are the only ADC pins with Wi-Fi on (GPIO3: the light sensor; keep one for the NTC).
 - Time: ESPHome 2026 doesn't set libc's `TZ` on the ESP32. Use `epoch_to_local_tm()` with `get_global_tz()`, never `localtime()`.
 - **Known open bug:** in the big digits, the effect positions (`place()` in `ledclock.h`) and the editor preview (`BIG` in `editor.js`) assume each segment's first LED is the top/left one; some aren't. The editor preview shares the mistake, so it can't be used to find them. See README "Plan".
 
