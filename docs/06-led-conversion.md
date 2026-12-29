@@ -50,6 +50,7 @@ Don't try to squeeze 4 chains out of a C3 in software (bit-banging, switching RM
    - Mon is the top LED of the weekday column (far left); 8B is the left LED of the month-tens "1" (right-hand block). Locations: [annotated PCB photo](../hardware/photos/pcb-front-annotated.jpg), boxes 4, 6 and 7.
    - **Finding DOUT:** a WS2812B has 4 pads: 5 V, GND, DIN, DOUT, with DOUT diagonally opposite DIN. One pad beeps to GND, one to 5 V, and DIN beeps to the previous LED (Tue for Mon). The fourth is DOUT.
    - **Soldering the small pads:** thin wire (30 AWG wire-wrap or enamelled), flux, tin pad and wire first, one quick touch. Tape or glue the wire down so it never pulls on the pad. Too much heat can short an LED's input to ground or kill the LED.
+   - **Optional, the buzzer:** ESP GPIO7 → R9, the end away from Q3 ([10](10-buzzer.md)).
 5. **Check before power:** each jumper beeps end to end; no beep between neighbouring LED pads; 5 V and GND not shorted.
 6. **Flash** the [firmware](../firmware/esphome/README.md) (`ledclock-esp32c3.yaml`). For a first check, set **Mode** to *Test* (pattern *Alive check*): all four rows should count the same seconds. Then raise the brightness step by step.
 

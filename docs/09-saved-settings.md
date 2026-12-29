@@ -11,6 +11,7 @@ Every setting that survives a reboot, where it lives on each board, how full eac
 | Live settings a preset covers: layout, behaviour, colour choices, effect, custom text, drawn segments, icon colours | ESPHome, one entry per entity | **Our flash sectors** (written 5 s after the last change, at most a minute later) |
 | NTP server | ESPHome | **Our flash sectors** (since the sleep window; see [below](#the-esp8266s-esphome-store-128-words)) |
 | Message text | ESPHome | Not kept |
+| Countdown beep switch | ESPHome | Doesn't exist (no buzzer support) |
 | Display and Accent colour lights | ESPHome | ESPHome |
 | Accent colour 2 light | ESPHome | **Our flash sectors**, with the live settings (its colour only; the light is `ALWAYS_ON`, so ESPHome doesn't save it: `restore_accent2`) |
 | Everything else: sleep window, schedule times, timezone, 12-hour clock, messages and pop-up timings, countdown, Refresh… | ESPHome | ESPHome |

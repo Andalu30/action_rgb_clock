@@ -19,7 +19,7 @@ ESPHome firmware and a write-up for the **Action "RGB Digital Wall Clock"** (113
 | `firmware/esphome/ledclock.h` | Display engine: LED map, font, layers, effects, presets, ESP8266 flash store |
 | `firmware/esphome/editor.js` | The editor page the clock serves (`web_server: js_include`) |
 | `firmware/esphome/requirements.txt` | The ESPHome version everything is built and tested with |
-| `docs/01`–`09`, `docs/our-build.md` | Research, the conversion guide, display architecture, the flicker investigation, what is saved where, our unit's history |
+| `docs/01`–`10`, `docs/our-build.md` | Research, the conversion guide, display architecture, the flicker investigation, what is saved where, the buzzer, our unit's history |
 | `tools/saved_settings.py` | Adds up what a board saves in ESPHome's store; the ESP8266's 128 words overflow silently ([docs/09](docs/09-saved-settings.md)) |
 | `hardware/README.md` | Reference sheet: PCB, LED map, peripherals |
 | `.claude/skills/` | Project skills: [flash and verify](.claude/skills/clock-flash-verify/SKILL.md), [dashboard upload](.claude/skills/clock-dashboard-upload/SKILL.md), and proposals ([index](.claude/skills/README.md)) |
@@ -57,6 +57,7 @@ python ../../tools/saved_settings.py ledclock-esp8266.yaml --no-generate   # aft
 |---|---|---|
 | Chain A: R6 → jumper → R1, 68 LEDs | GPIO10, `i2s_clockless_led_strip` (I2S + DMA) | GPIO3, `neopixelbus` DMA |
 | Chain B: R2 → jumper → R11, 45 LEDs (43 on our unit) | GPIO5, `esp32_rmt_led_strip`, `rmt_symbols: 96` | GPIO2, `neopixelbus` UART1 |
+| Buzzer: R9 (end away from Q3) | GPIO7, `ledc` + `rtttl`, passive, loudest ~4.15 kHz ([docs/10](docs/10-buzzer.md)) | not wired |
 | Presets | ESPHome preferences (NVS) | Two flash sectors of our own at 0x100000 (`FlashPair`), with the schedule, the live settings presets cover and the NTP server |
 | Other saved settings | ESPHome preferences (NVS), no practical limit | ESPHome's store: 512 bytes (128 words), nearly full; check with `tools/saved_settings.py` |
 

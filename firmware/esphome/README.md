@@ -113,7 +113,7 @@ Everything else (editor and live preview, time-sync diagnostics, presets, effect
   Until the time is synced, the big digits show `--:--`, the date row shows `ntp` and the top right shows a **spinner** (a short snake running round its two digits), whatever they're set to (so it shows on every preset, Minimal included). The spinner is sent at full speed even with Refresh *Calm*, until the time arrives. **Spinner while syncing** off: the top right shows what it's set to (`--` for clock values).
 - **Countdown:** set **Countdown minutes/seconds**, then **Countdown start** (also resumes), **Countdown pause**, **Countdown reset**.
   - While it runs, is paused, or for a minute after 0, it **takes over its area** (**Countdown shows on**: big digits, top right or bottom right) whatever the preset shows; the rest of the screen stays. **Reset** (or that minute passing) gives the area back. A preset whose big digits show the countdown (the built-in *Countdown*) keeps showing `00:00` after the minute.
-  - Big digits: MM:SS under an hour, H:MM from an hour (colon blinking). Bottom right: M:SS up to 19:59, then minutes. Top right: seconds up to 199, then minutes. Paused: blinks slowly. At 0: zeros blink for a minute, and Home Assistant gets the event `esphome.ledclock_countdown_done`.
+  - Big digits: MM:SS under an hour, H:MM from an hour (colon blinking). Bottom right: M:SS up to 19:59, then minutes. Top right: seconds up to 199, then minutes. Paused: blinks slowly. At 0: zeros blink for a minute, and Home Assistant gets the event `esphome.ledclock_countdown_done`. On the C3 the buzzer beeps too, unless **Countdown beep** is off ([docs/10](../../docs/10-buzzer.md)).
 - **Test:** separate test patterns, for hardware checks:
   - **Alive check:** every row counts the same uptime seconds (date row adds tenths, a weekday LED steps along). A row that stops or disagrees is hung.
   - **Colour cycle:** every LED, white → red → green → blue each second: load test and colour order.
@@ -222,7 +222,7 @@ Settings are saved and survive reboots, except Mode and the test controls.
 |---|---|
 | Display | **Display** light (colour, brightness, on/off for every mode) · **Mode** · **Preset** · **Refresh** · **Custom text** (scrolls if longer than its field) · **Show IP address** button |
 | Presets | Preset name · Save preset · Rename preset · Delete preset · Restore built-in presets · Preset includes colours · Preset includes brightness · Preset name for · Preset status |
-| Countdown | Countdown minutes · Countdown seconds · Countdown start · Countdown pause · Countdown reset · Countdown shows on · Countdown state (idle / running / paused / done) |
+| Countdown | Countdown minutes · Countdown seconds · Countdown start · Countdown pause · Countdown reset · Countdown shows on · Countdown beep (C3 only) · Countdown state (idle / running / paused / done) |
 | Messages | Message · Message area · Message for · Message style · Show message · Clear messages |
 | Layout | Big digits · Date row · Milliseconds (real / simulated) · Small row · Weekday LEDs · Colon (blink/on/off) · DST icon (off / daylight saving / time synced) · PM icon · °C and °F icons · M and D icons (auto / on / off / blink) · Drawn segments · Alarm 1 icon · Alarm 2 icon |
 | Behaviour | Animation (off / fade / roll) · Animation time · Alternate big digits / date row / small row · Alternate every · Alternate for · On the hour (nothing / flash / rainbow) |
@@ -230,7 +230,7 @@ Settings are saved and survive reboots, except Mode and the test controls.
 | Sleep | Sleep schedule · Sleep at · Wake at · While asleep · Brightness while asleep · Sleep now · Wake now · Asleep |
 | Schedule | Schedule 1–8 at · Schedule 1–8 preset (*Off* = empty) |
 | Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Spinner while syncing · Sync time now · Manual sync shows · Sync display for · Last time sync · Time source · Time correction · Clock drift ([time sync](#time-sync)) |
-| Test | Test pattern · Find LED chain / index / next / prev / lit |
+| Test | Test pattern · Find LED chain / index / next / prev / lit · Buzzer test (C3 only) |
 | Diagnostics | Uptime · Wi-Fi signal · Reset reason · IP address · Shown temperature · Restart · ESP8266 only: Free heap · Largest free block · Loop time |
 
 **Effects** use each LED's position on the face (measured from the board): Solid · Rainbow (all one colour, cycling) · Rainbow wave (left to right) · Gradient (Display → Accent, left to right) · Breathe · Twinkle (Accent sparkles) · Rainbow (vertical) · Rainbow (diagonal) · Rainbow (radial, from the centre) · Rainbow per digit · Plasma · Fire (hotter at the bottom, flickering) · Scanner (a bright band sweeping across) · Gradient (vertical, Display → Accent top to bottom). Areas (and icons) set to *Accent colour* or *Display colour* don't take the effect.
@@ -252,6 +252,7 @@ Home Assistant names them after the node name, with `_` for `-`: `esphome.ledclo
 | `esphome.ledclock_set_value` (`value`) | The number areas set to *Value* show. Kept until replaced |
 | `esphome.ledclock_set_temperature` (`celsius`) | Temperature for the temperature fields. Shown as `--` if none arrived in 30 min |
 | `esphome.ledclock_start_countdown` (`seconds`) | Start a countdown and show it; event `esphome.ledclock_countdown_done` at 0 |
+| `esphome.ledclock_play_tune` (`tune`) | C3 only: play an RTTTL tune on the buzzer; expect distortion ([docs/10](../../docs/10-buzzer.md)) |
 
 Example automation feeding an outdoor sensor:
 
@@ -344,11 +345,12 @@ The steps:
 - **Sleep:** `SleepWindow` in `ledclock.h`, ticked every second; the 20 ms loop clears the canvas (or keeps only messages) and caps the brightness while asleep ([docs/07](../../docs/07-display-architecture.md#sleep)). The Preset and schedule selects get their options at runtime from the saved names.
 - **Text:** a best-effort 7-segment font (`glyph()`): digits, letters (some only in one case: `b d n r t`), `- _ = ' " ? ° ( ) /`; `.` shows as a low bar. Fields: big digits 4 characters, date row 3, small row 2; longer text scrolls.
 - **Brightness:** limited by `power_estimation` (900 + 500 mA), not by a colour cap (a `color_correct` cap is applied before gamma and ends up far too dim).
-- **Our unit:** two LEDs are missing (the temperature "1"), set with `temp_hundreds_removed: "2"` and `chain_b_leds: "43"` in its board file; `show_skipping()` leaves them out. Its board file also holds GPIO6/GPIO7 low as spare pins (they carried minutes/temperature data in an earlier wiring).
+- **Our unit:** two LEDs are missing (the temperature "1"), set with `temp_hundreds_removed: "2"` and `chain_b_leds: "43"` in its board file; `show_skipping()` leaves them out. Its board file also holds GPIO6 low as a spare pin (it carried data in an earlier wiring).
+- **Buzzer** (C3 only): `ledc` on GPIO7 + `rtttl`, all in the board file, which adds the beep to the common file's `countdown_done` script with `!extend` ([docs/10](../../docs/10-buzzer.md)).
 
 ## Ideas
 
 - **Presets, later:** schedule entries per weekday; per-row colours; a preset playlist (cycle through presets, like WLED's).
-- **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. Light sensor → `adc` → auto-brightness. IR receiver → `remote_receiver` (the C3's RMT RX channels and memory blocks 2–3 are still free: chain B's RMT uses blocks 0–1, chain A is on I2S). Buttons → `binary_sensor` (switch screens). Buzzer → `rtttl` alarms.
+- **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. Light sensor → `adc` → auto-brightness. IR receiver → `remote_receiver` (the C3's RMT RX channels and memory blocks 2–3 are still free: chain B's RMT uses blocks 0–1, chain A is on I2S). Buttons → `binary_sensor` (switch screens).
 - PM icon as a "Wi-Fi lost" warning.
 - Time: with no network, expect ~1–3 s/day drift (**Clock drift** measures yours); DST keeps working offline once synced. Milliseconds are a show-off: NTP is only good to ±10–50 ms.

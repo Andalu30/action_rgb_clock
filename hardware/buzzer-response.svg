@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 470" width="900" height="470" font-family="system-ui,Segoe UI,Helvetica,Arial,sans-serif" font-size="13" fill="#666666" role="img" aria-label="Buzzer response, 2 to 5 kHz: the note itself is loudest around 4.15 kHz">
+<rect width="900" height="470" fill="#ffffff"/>
+<text x="20" y="28" font-size="18" font-weight="600" fill="#191919">The buzzer is loudest around 4.15 kHz</text>
+<text x="20" y="49">Level by pitch sent, dB relative to the note at 4.15 kHz. Mean of 2 runs, one microphone position, 2026-12-29</text>
+<line x1="20" x2="40" y1="74" y2="74" stroke="#257de0" stroke-width="2"/><text x="47" y="78">The note itself</text>
+<line x1="170" x2="190" y1="74" y2="74" stroke="#f47230" stroke-width="2"/><text x="197" y="78">With its overtones (up to the 4th harmonic)</text>
+<line x1="64" x2="876" y1="142.8" y2="142.8" stroke="#e6e6e6"/><text x="56" y="146.8" text-anchor="end">0</text>
+<line x1="64" x2="876" y1="220.2" y2="220.2" stroke="#e6e6e6"/><text x="56" y="224.2" text-anchor="end">−10</text>
+<line x1="64" x2="876" y1="297.8" y2="297.8" stroke="#e6e6e6"/><text x="56" y="301.8" text-anchor="end">−20</text>
+<line x1="64" x2="876" y1="375.2" y2="375.2" stroke="#e6e6e6"/><text x="56" y="379.2" text-anchor="end">−30</text>
+<text x="64.0" y="434" text-anchor="middle">2,000</text>
+<text x="199.3" y="434" text-anchor="middle">2,500</text>
+<text x="334.7" y="434" text-anchor="middle">3,000</text>
+<text x="470.0" y="434" text-anchor="middle">3,500</text>
+<text x="605.3" y="434" text-anchor="middle">4,000</text>
+<text x="740.7" y="434" text-anchor="middle">4,500</text>
+<text x="876.0" y="434" text-anchor="middle">5,000</text>
+<text x="470.0" y="458" text-anchor="middle">Pitch sent (Hz)</text>
+<polyline points="64.0,181.9 77.5,154.9 91.1,137.7 104.6,179.5 118.1,201.6 131.7,224.1 145.2,256.7 158.7,235.1 172.3,247.8 185.8,268.3 199.3,277.7 212.9,283.5 226.4,299.7 239.9,307.6 253.5,274.7 267.0,336.5 280.5,297.9 294.1,298.8 307.6,326.9 321.1,271.8 334.7,292.0 348.2,289.2 361.7,287.5 375.3,299.8 388.8,281.4 402.3,245.5 415.9,254.1 429.4,250.8 442.9,259.9 456.5,248.6 470.0,220.5 483.5,168.3 497.1,189.0 510.6,198.2 524.1,265.1 537.7,179.4 551.2,242.3 564.7,180.1 578.3,211.4 591.8,171.0 605.3,207.3 618.9,149.5 632.4,168.6 645.9,142.6 659.5,167.1 673.0,167.4 686.5,177.4 700.1,193.4 713.6,199.8 727.1,248.7 740.7,230.4 754.2,178.0 767.7,204.4 781.3,202.0 794.8,164.3 808.3,144.6 821.9,164.6 835.4,194.7 848.9,209.3 862.5,221.9 876.0,289.5" fill="none" stroke="#f47230" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="64.0,280.1 77.5,298.2 91.1,278.1 104.6,240.2 118.1,266.2 131.7,285.4 145.2,282.6 158.7,304.6 172.3,275.2 185.8,322.8 199.3,287.9 212.9,296.8 226.4,314.2 239.9,317.8 253.5,290.2 267.0,366.9 280.5,311.0 294.1,313.0 307.6,373.1 321.1,280.4 334.7,302.0 348.2,298.6 361.7,318.0 375.3,358.2 388.8,289.9 402.3,251.5 415.9,259.6 429.4,269.1 442.9,265.5 456.5,257.1 470.0,260.2 483.5,233.8 497.1,240.1 510.6,216.5 524.1,281.7 537.7,180.0 551.2,246.1 564.7,181.4 578.3,223.9 591.8,172.3 605.3,209.0 618.9,149.9 632.4,168.9 645.9,142.8 659.5,168.4 673.0,168.9 686.5,178.2 700.1,199.6 713.6,203.6 727.1,262.8 740.7,248.5 754.2,194.6 767.7,231.0 781.3,216.6 794.8,267.8 808.3,251.3 821.9,233.8 835.4,214.1 848.9,248.0 862.5,233.6 876.0,308.3" fill="none" stroke="#257de0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="645.9" cy="142.8" r="5" fill="#257de0" stroke="#fff" stroke-width="2"/><text x="645.9" y="130.8" text-anchor="middle" fill="#191919">4,150 Hz</text></svg>

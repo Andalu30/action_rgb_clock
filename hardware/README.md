@@ -63,7 +63,7 @@ Clean: [photos/pcb-front.jpg](photos/pcb-front.jpg)
 
 - **IR receiver:** 3-pin through-hole module, legs bent so it lies flat; `J1 / IR` link next to it.
 - **`+/CDS`: populated.** A tiny clear SMD **ambient light sensor** between R4 (empty) and R3. It sits behind the same clear window as the IR receiver. **We have auto-brightness hardware.**
-- Around it: R7 (513 = 51 kΩ), R8, C5, **Q1** (SOT-23), C6, R13 (104 = 100 kΩ), R9 (512 = 5.1 kΩ), **Q3** (SOT-23) + R5 (200 = 20 Ω). Q3 + R5 + R9 look like a **driver transistor** (buzzer?). TBD by tracing.
+- Around it: R7 (513 = 51 kΩ), R8, C5, **Q1** (SOT-23), C6, R13 (104 = 100 kΩ). **R9** (512 = 5.1 kΩ), **Q3** (SOT-23, NPN) and **R5** (200 = 20 Ω) drive the buzzer: [10](../docs/10-buzzer.md).
 
 ### MCU (#3)
 
@@ -76,7 +76,7 @@ Clean: [photos/pcb-front.jpg](photos/pcb-front.jpg)
 Clean: [photos/pcb-back.jpg](photos/pcb-back.jpg)
 
 - **Buttons: 4 mechanical tact switches**, `SET` / `UP` / `DOWN` / `ALARM`. Not touch.
-- **Buzzer:** small round magnetic buzzer, polarity marked.
+- **Buzzer:** small round magnetic buzzer, polarity marked. Passive, loudest around 4.15 kHz ([10](../docs/10-buzzer.md)).
 - **Battery:** silkscreen says "AAA SIZE 1.5V", but the `+` contact and the `−` spring are ~9 cm apart. That's **2× AAA in series (3 V)**, matching Action's listing. A single 1.5 V cell couldn't run the MCU anyway (2.2 V min).
 - **Y1:** cylindrical watch crystal, almost certainly **32.768 kHz** → the MCU keeps time itself (no RTC chip).
 - **RT (NTC thermistor):** on long legs, routed into a pocket in the case corner, away from LED heat.
@@ -126,7 +126,7 @@ The order was first published by [ThinkPadNL][prior] ([02](../docs/02-prior-art.
 | Light sensor | ✅ | `CDS` SMD sensor | ? (ADC) | `adc` → auto-brightness |
 | IR receiver | ✅ | 3-pin module | ? | `remote_receiver`; the original remote keeps working |
 | Buttons ×4 | ✅ | tact switches | ? | `binary_sensor` |
-| Buzzer | ✅ | magnetic buzzer, via Q3? | ? | `output` / `rtttl` |
+| Buzzer | ✅ | passive magnetic buzzer, via R9 → Q3 (NPN) → R5 | not found (no continuity from R9) | done on the C3: GPIO7 → R9, `ledc` + `rtttl` ([10](../docs/10-buzzer.md)) |
 | RTC | ✅ | Y1 32.768 kHz on MCU | IOB0/IOB1? | not needed (NTP) |
 | Battery | ✅ | 2× AAA | via D2? | out of scope |
 

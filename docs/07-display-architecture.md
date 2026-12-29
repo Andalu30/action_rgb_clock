@@ -121,4 +121,4 @@ Saved settings and presets store **positions** in option lists and raw bytes:
 - **Wi-Fi:** the clock transmits entity changes (to the event stream and Home Assistant) and, only while an editor on screen asks, the face (about 1.4 KB/s). Nothing per frame.
 - **CPU:** the C3 has no FPU; effects do a few float operations per LED per frame (plasma uses a sine table). A 20 ms frame stays well within budget. The ESP8266 (80 MHz, no FPU either) runs at about half the C3's speed: its board file adds **Free heap**, **Largest free block** and **Loop time** sensors to check.
 - **Fast content:** the canvas marks a chain *fast* when its content moves faster than Calm's 4 per second (the sync spinner, 11 steps a second): that chain is sent on every change while it lasts, like during an animation.
-- **Not done (yet):** per-weekday schedule entries, preset playlists (cycle through presets like WLED), per-LED colours, the board's sensors (temperature, light, IR, buttons, buzzer).
+- **Not done (yet):** per-weekday schedule entries, preset playlists (cycle through presets like WLED), per-LED colours, the board's sensors (temperature, light, IR, buttons).
