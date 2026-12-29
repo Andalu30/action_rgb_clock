@@ -134,7 +134,7 @@ The clock syncs with NTP on its own every 15 minutes (ESPHome's `sntp`, three se
 
 - A **live preview**: what every LED shows right now (colours, effects, animations, messages). The editor asks the clock for it twice a second (`GET /face`), and only while it is on screen: not on the stock page, not in a background tab, not with **● Live** off (remembered per browser; the last picture stays, dimmed). The clock builds it only while asked and sends it only to that browser, never to Home Assistant, so with no editor open there is no extra Wi-Fi traffic. Click an area to jump to its setting; with **✎ Draw segments**, click segments and icons to light them on top (drawn segments, saved in the preset).
 - **Presets** as buttons (click = load), with Save, Save as…, Rename…, Delete, the two *save with it* switches and Restore built-in presets. It checks names before sending them (too long, reserved), asks before saving over a different preset, and only presses Save once the clock has taken the name.
-- Every setting a preset holds (Layout, Behaviour, Colours and colour per area), **Messages** (send one to any area), the [schedule](#schedule), and the clock-wide settings. What only one board has (the C3's buzzer) shows only there.
+- Every setting a preset holds (Layout, Behaviour, Colours and colour per area), **Messages** (send one to any area), the [schedule](#schedule), and the clock-wide settings. What only one board has (the C3's buzzer and light sensor) shows only there.
 
 Settings go through the entities' REST API and event stream, the same as the stock UI and Home Assistant, so all three always agree and anything changed in one shows in the others. Changes apply to the clock at once; a preset only changes when you save it. Works on a phone too.
 

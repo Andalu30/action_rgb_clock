@@ -54,7 +54,7 @@ One evening, one lamp, and the clock was moved between some readings, so take th
 
 ## Auto brightness
 
-In the board file, `ledclock-esp32c3.yaml`; the ESP8266 board doesn't have it. All under **Display** on the web page:
+In the board file, `ledclock-esp32c3.yaml`; the ESP8266 board doesn't have it. All under **Display** on the web page, and on their own card on the [editor page](../firmware/esphome/README.md#editor-page):
 
 | Entity | What |
 |---|---|
