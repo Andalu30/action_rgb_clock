@@ -17,7 +17,7 @@ What happened converting *our* unit, kept apart from the research (01–05) and 
 | **Minutes (R1) and temperature (R11) chains had no continuity to ground.** Cause unknown: factory or our rework. | Without ground, those LEDs returned current through their data lines: garbled data, the *other* chains scrambled too, worse with brightness, frozen until a power cycle, ESP brownouts. Looked exactly like a software problem. | Ground restored. Found only after the jumpers went in, by checking continuity. |
 | **Temperature hundreds "1" removed** (5B and 5C, R11 #0/#1). 5B's input got shorted to ground while fixing the above. | Chain B is 43 LEDs instead of 45; the "1" (only needed at 100°+) can't light. | Jumper from 8B feeds the third temperature LED. Firmware: `temp_hundreds_removed: "2"`, `chain_b_leds: "43"` in `ledclock-esp32c3.yaml`. |
 | R6 pad lifted during an early rework. | None now; hours work. | — |
-| GPIO6/GPIO7 carried minutes/temperature data in the earlier 4-wire wiring. | None: the jumpers feed those chains now. | Firmware holds GPIO6/7 low as spare pins. |
+| GPIO6/GPIO7 carried minutes/temperature data in the earlier 4-wire wiring. | None: the jumpers feed those chains now. | Firmware holds GPIO6 low as a spare pin; GPIO7 drives the buzzer since 2026-12-29 ([10](10-buzzer.md)). |
 
 ## Detours, and what they taught us
 
@@ -71,3 +71,7 @@ All of these were chasing the missing ground without knowing it.
 - Side finding: a flood of web requests (~47 a second) resets the clock by the task watchdog, whatever the LED driver ([08](08-led-flicker.md#side-finding-a-flood-of-web-requests-resets-the-clock)).
 - The firmware was split into a shared `common/ledclock-common.yaml` and one file per board: `ledclock.yaml` became `ledclock-esp32c3.yaml` (same node name, entities and saved settings, so the clock updates over OTA with its presets kept), and `ledclock-esp8266.yaml` (Wemos D1 mini, node `ledclock-2`) was added for a second clock. It builds; not yet tried on a clock. CI now compiles both boards.
 - The vertical rainbow, visible now that the flicker is gone, shows some big-digit LEDs out of place: the order of the 2 LEDs inside a segment was never checked. Next on the [Plan](../README.md#plan).
+
+**2026-12-29**
+
+- Opened again for the parts the conversion left behind. Buzzer first: traced to R9 → Q3 → R5, wired to GPIO7, and it worked first time. A first test tune sounded wrong and looked like an active buzzer; a recording showed a passive one that mostly plays overtones near 4 kHz. A sweep put its loudest pitch around 4.15 kHz ([10](10-buzzer.md)).

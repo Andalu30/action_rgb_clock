@@ -22,6 +22,8 @@ substitutions:
   # only ADC1 pins: reserved for the NTC + light sensor).
   pin_a: GPIO10     # -> R6 pad, LED side (chain A)
   pin_b: GPIO5      # -> R2 pad, LED side (chain B)
+  pin_buzzer: GPIO7 # -> R9, the end away from Q3 (docs/10-buzzer.md)
+  buzzer_hz: "4150.0f"   # where our buzzer is loudest
   # Our unit only (docs/our-build.md): the temperature hundreds "1" (5B, 5C =
   # R11 #0/#1) is removed, so chain B is 2 LEDs short. Intact board: "0" and "45".
   temp_hundreds_removed: "2"
@@ -45,9 +47,81 @@ logger:
   hardware_uart: USB_SERIAL_JTAG
 
 output:
-  # Spare pins, held low: on our unit they carried R1/R11 data in an earlier wiring.
+  # Spare pin, held low: on our unit it carried R1/R11 data in an earlier wiring.
   - {platform: gpio, id: spare_6, pin: GPIO6}
-  - {platform: gpio, id: spare_7, pin: GPIO7}
+  # The clock's own buzzer, through R9 and Q3. High = on, so it is silent at 0%.
+  - {platform: ledc, id: buzzer, pin: "${pin_buzzer}", frequency: 2000Hz}
+
+rtttl:
+  id: buzzer_tune
+  output: buzzer
+  gain: 50%
+
+api:
+  actions:
+    # Any RTTTL tune. Distorted: the buzzer only plays well around 4.15 kHz (docs/10-buzzer.md).
+    - action: play_tune
+      variables: {tune: string}
+      then:
+        - script.stop: buzzer_test
+        - script.stop: buzzer_alarm
+        - output.turn_off: buzzer      # so a bad tune can't leave a beep sounding
+        - rtttl.stop: {id: buzzer_tune}
+        - rtttl.play: {id: buzzer_tune, rtttl: !lambda 'return tune;'}
+
+script:
+  # Three groups of four beeps at the buzzer's loudest pitch.
+  - id: buzzer_alarm
+    mode: restart
+    then:
+      - rtttl.stop: {id: buzzer_tune}
+      - repeat:
+          count: 3
+          then:
+            - repeat:
+                count: 4
+                then:
+                  - lambda: |-
+                      id(buzzer).update_frequency(${buzzer_hz});
+                      id(buzzer).set_level(0.5f);
+                  - delay: 80ms
+                  - output.turn_off: buzzer
+                  - delay: 70ms
+            - delay: 500ms
+  - id: buzzer_test
+    mode: restart
+    then:
+      - script.execute: buzzer_alarm
+      - script.wait: buzzer_alarm
+      - delay: 500ms
+      - rtttl.play:
+          id: buzzer_tune
+          rtttl: "test:d=8,o=7,b=140:c,d,e,f,g,e,c,e,4g,4c"
+  # Added to the common file's script (which tells Home Assistant).
+  - id: !extend countdown_done
+    then:
+      - if:
+          condition: {switch.is_on: sw_countdown_beep}
+          then: [script.execute: buzzer_alarm]
+
+switch:
+  - platform: template
+    id: sw_countdown_beep
+    name: Countdown beep
+    icon: mdi:volume-high
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: grp_countdown, sorting_weight: 6}
+
+button:
+  - platform: template
+    name: Buzzer test
+    icon: mdi:bullhorn
+    entity_category: config
+    on_press:
+      - script.execute: buzzer_test
+    web_server: {sorting_group_id: grp_test, sorting_weight: 7}
 
 light:
   # The LED chains: ESPHome's own drivers. Internal, on but black (no boot flash);
