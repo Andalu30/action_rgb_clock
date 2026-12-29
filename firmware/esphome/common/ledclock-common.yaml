@@ -243,6 +243,10 @@ globals:
   - {id: g_temp_at, type: uint32_t, initial_value: '0'}    # when it arrived (0 = never)
   - {id: g_text_since, type: uint32_t, initial_value: '0'} # custom text changed (scroll start)
   - {id: g_value, type: float, initial_value: 'NAN'}       # from Home Assistant (set_value)
+  # Auto brightness: Live shows this share of the Display brightness. Set by a board file with
+  # a light sensor; 1 = no dimming. Never touches the Display light itself, so no saved setting
+  # or preset changes with the light.
+  - {id: g_auto_level, type: float, initial_value: '1.0f'}
   # Presets live in ledclock.h (PresetStore): one flash entry per slot on the ESP32, two own
   # flash sectors (FlashPair) on the ESP8266. Messages and pop-ups:
   # ledclock::overlays().
@@ -1477,6 +1481,12 @@ interval:
           Color c((uint8_t) (r * 255), (uint8_t) (g * 255), (uint8_t) (bl * 255));
           const auto &dv = id(display_light).current_values;
           uint8_t level = (uint8_t) (255 * dv.get_state() * dv.get_brightness());
+          if (mode == MODE_LIVE && level > 0 && id(g_auto_level) < 1.0f) {
+            const uint8_t dimmed = (uint8_t) std::max(1L, lroundf(level * id(g_auto_level)));
+            c = Color((uint8_t) (c.r * dimmed / level), (uint8_t) (c.g * dimmed / level),
+                      (uint8_t) (c.b * dimmed / level));
+            level = dimmed;
+          }
           // Asleep (Live only; ledclock::SleepWindow): dark, or dimmed to "Brightness while asleep"
           const bool asleep = mode == MODE_LIVE && sleep_window().asleep();
           const int sleep_show = id(sel_sleep_show).active_index().value_or(SLEEP_MESSAGES);
