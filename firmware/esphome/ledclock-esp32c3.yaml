@@ -23,6 +23,7 @@ substitutions:
   pin_a: GPIO10     # -> R6 pad, LED side (chain A)
   pin_b: GPIO5      # -> R2 pad, LED side (chain B)
   pin_buzzer: GPIO7 # -> R9, the end away from Q3 (docs/10-buzzer.md)
+  pin_light: GPIO3  # -> R3, the end at the light sensor (debugging: not calibrated yet)
   buzzer_hz: "4150.0f"   # where our buzzer is loudest
   # Our unit only (docs/our-build.md): the temperature hundreds "1" (5B, 5C =
   # R11 #0/#1) is removed, so chain B is 2 LEDs short. Intact board: "0" and "45".
@@ -113,6 +114,21 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
     web_server: {sorting_group_id: grp_countdown, sorting_weight: 6}
+
+sensor:
+  # Debugging: the light sensor's raw voltage. Single reads, spaced out: R3 is 1 MOhm, so
+  # back-to-back ones could pull the signal down. Publishes the average once a second.
+  - platform: adc
+    id: s_light_voltage
+    name: Light sensor voltage
+    pin: ${pin_light}
+    attenuation: 12db
+    update_interval: 100ms
+    accuracy_decimals: 3
+    entity_category: diagnostic
+    filters:
+      - sliding_window_moving_average: {window_size: 10, send_every: 10}
+    web_server: {sorting_group_id: grp_diag, sorting_weight: 20}
 
 button:
   - platform: template
