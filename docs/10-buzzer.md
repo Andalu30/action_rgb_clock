@@ -65,6 +65,6 @@ data:
   tune: "test:d=8,o=7,b=140:c,d,e,f,g,e,c,e,4g,4c"
 ```
 
-**Tested on the clock (2026-12-29):** the countdown beep with the switch on (three groups at 4.15 kHz) and off (silent). `play_tune` compiles but hasn't been called from Home Assistant yet; the test button plays its tune through the same `rtttl` player.
+**Tested on the clock (2026-12-29):** the countdown beep with the switch on (three groups at 4.15 kHz) and off (silent). `play_tune` played five tunes to the end, called over ESPHome's API from a computer (the API Home Assistant uses), not yet from Home Assistant itself.
 
 The beep pitch is the substitution `buzzer_hz`; the pin is `pin_buzzer`.
