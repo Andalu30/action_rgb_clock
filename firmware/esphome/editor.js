@@ -38,6 +38,7 @@ const ID = {
   msg: 'text/Message', msgArea: 'select/Message area', msgFor: 'number/Message for', msgStyle: 'select/Message style',
   msgShow: 'button/Show message', msgClear: 'button/Clear messages',
   cdArea: 'select/Countdown shows on',
+  cdBeep: 'switch/Countdown beep', buzzerTest: 'button/Buzzer test', // boards with the buzzer wired
   tz: 'select/Timezone', tzMsg: 'number/Timezone name for', h12: 'switch/12-hour clock',
   leadingZero: 'switch/Leading zero', unit: 'select/Temperature unit', mode: 'select/Mode',
   refresh: 'select/Refresh',
@@ -296,6 +297,12 @@ function timeCtl(id, label) {
   const t = h('input', { type: 'time', 'data-id': id, onchange: () => post(id, 'set', { value: `${t.value}:00` }) });
   views.push(() => { t.disabled = !cache.has(id); if (!busy(t) && val(id)) t.value = String(val(id)).slice(0, 5); });
   return label === null ? t : row(label, t);
+}
+// Parts only some boards have: shown once the clock has sent `id` (not a button: those aren't read)
+function onlyWith(id, ...body) {
+  const e = h('div', { hidden: true }, ...body);
+  views.push(() => { e.hidden = !cache.has(id); });
+  return e;
 }
 function lightCtl(id, label, withSwitch) {
   const send = () => {
@@ -638,6 +645,11 @@ function build() {
           switchCtl(ID.h12, '12-hour clock'), switchCtl(ID.leadingZero, 'Leading zero'), selectCtl(ID.unit, 'Temperature unit'),
           selectCtl(ID.cdArea, 'Countdown shows on'), selectCtl(ID.refresh, 'Refresh'),
           switchCtl(ID.spinner, 'Spinner top right until the time is synced')),
+        onlyWith(ID.cdBeep,
+          h('h3', {}, 'Buzzer'),
+          h('div', { class: 'grid' }, switchCtl(ID.cdBeep, 'Beep when a countdown ends')),
+          h('div', { class: 'actions' },
+            h('button', { onclick: () => post(ID.buzzerTest, 'press'), title: 'The countdown beeps, then a short tune' }, 'Test the buzzer'))),
         h('h3', {}, 'Time sync'),
         h('div', { class: 'grid' },
           selectCtl(ID.syncShow, 'Manual sync shows'), numberCtl(ID.syncFor, 'For at least')),
