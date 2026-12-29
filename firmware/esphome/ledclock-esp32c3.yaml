@@ -56,20 +56,49 @@ rtttl:
   output: buzzer
   gain: 50%
 
+api:
+  actions:
+    # Any RTTTL tune. The buzzer is weak on low notes: stay in octave 7.
+    - action: play_tune
+      variables: {tune: string}
+      then:
+        - rtttl.stop: {id: buzzer_tune}
+        - rtttl.play: {id: buzzer_tune, rtttl: !lambda 'return tune;'}
+
 script:
-  # Tells the buzzer type by ear: a steady level (an active buzzer beeps, a passive one only
-  # clicks), a second of silence, then rising notes (a passive buzzer plays them clearly).
+  # To judge the buzzer from a recording: a sweep, 2 to 5 kHz in 50 Hz steps of 100 ms (its
+  # loudest pitch), then a tune in octave 7, then alarm-style beeps at 4 kHz.
   - id: buzzer_test
     mode: single
     then:
       - rtttl.stop: {id: buzzer_tune}
-      - output.turn_on: buzzer
-      - delay: 500ms
+      - repeat:
+          count: 61
+          then:
+            - lambda: |-
+                id(buzzer).update_frequency(2000.0f + 50.0f * iteration);
+                id(buzzer).set_level(0.5f);
+            - delay: 100ms
       - output.turn_off: buzzer
       - delay: 1s
       - rtttl.play:
           id: buzzer_tune
-          rtttl: "test:d=4,o=5,b=120:c,e,g,c6,e6,g6,c7,e7,g7"
+          rtttl: "test:d=8,o=7,b=140:c,d,e,f,g,e,c,e,4g,4c"
+      - wait_until: {condition: {not: {rtttl.is_playing: {id: buzzer_tune}}}, timeout: 10s}
+      - delay: 1s
+      - repeat:
+          count: 3
+          then:
+            - repeat:
+                count: 4
+                then:
+                  - lambda: |-
+                      id(buzzer).update_frequency(4000.0f);
+                      id(buzzer).set_level(0.5f);
+                  - delay: 80ms
+                  - output.turn_off: buzzer
+                  - delay: 70ms
+            - delay: 500ms
 
 button:
   - platform: template
