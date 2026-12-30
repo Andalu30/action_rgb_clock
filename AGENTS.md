@@ -19,7 +19,7 @@ ESPHome firmware and a write-up for the **Action "RGB Digital Wall Clock"** (113
 | `firmware/esphome/ledclock.h` | Display engine: LED map, font, layers, effects, presets, ESP8266 flash store |
 | `firmware/esphome/editor.js` | The editor page the clock serves (`web_server: js_include`) |
 | `firmware/esphome/requirements.txt` | The ESPHome version everything is built and tested with |
-| `docs/01`–`11`, `docs/our-build.md` | Research, the conversion guide, display architecture, the flicker investigation, what is saved where, the buzzer, the light sensor, our unit's history |
+| `docs/01`–`12`, `docs/our-build.md` | Research, the conversion guide, display architecture, the flicker investigation, what is saved where, the buzzer, the light sensor, the remote, our unit's history |
 | `tools/saved_settings.py` | Adds up what a board saves in ESPHome's store; the ESP8266's 128 words overflow silently ([docs/09](docs/09-saved-settings.md)) |
 | `tools/light_leak.py` | Measures how much of the clock's own light reaches its light sensor ([docs/11](docs/11-light-sensor.md)) |
 | `hardware/README.md` | Reference sheet: PCB, LED map, peripherals |
@@ -39,7 +39,7 @@ node --check editor.js
 python ../../tools/saved_settings.py ledclock-esp8266.yaml --no-generate   # after a compile
 ```
 
-**Done means CI would pass:** both board files compile, the ESP8266's saved settings fit (`tools/saved_settings.py`; run it whenever you add or remove a saved setting), and `grep -E "(src/main\.cpp|ledclock\.h):[0-9]+:[0-9]+: warning:"` on the compile log finds nothing (the YAML lambdas end up in `main.cpp`). Report RAM and flash for a firmware change (main after #5: C3 125,802 B RAM, 1,102,168 B flash; ESP8266 53,380 B / 563,220 B; CI lists them in each run's summary).
+**Done means CI would pass:** both board files compile, the ESP8266's saved settings fit (`tools/saved_settings.py`; run it whenever you add or remove a saved setting), and `grep -E "(src/main\.cpp|ledclock\.h):[0-9]+:[0-9]+: warning:"` on the compile log finds nothing (the YAML lambdas end up in `main.cpp`). Report RAM and flash for a firmware change (main after #10: C3 131,054 B RAM, 1,159,200 B flash; ESP8266 53,984 B / 566,888 B; CI lists them in each run's summary).
 
 ## Rules that protect the clock and the user
 
@@ -57,9 +57,10 @@ python ../../tools/saved_settings.py ledclock-esp8266.yaml --no-generate   # aft
 | | ESP32-C3 (our clock) | ESP8266 (second unit) |
 |---|---|---|
 | Chain A: R6 → jumper → R1, 68 LEDs | GPIO10, `i2s_clockless_led_strip` (I2S + DMA) | GPIO3, `neopixelbus` DMA |
-| Chain B: R2 → jumper → R11, 45 LEDs (43 on our unit) | GPIO5, `esp32_rmt_led_strip`, `rmt_symbols: 96` | GPIO2, `neopixelbus` UART1 |
+| Chain B: R2 → jumper → R11, 45 LEDs (43 on our unit) | GPIO5, `esp32_rmt_led_strip`, `rmt_symbols: 144` | GPIO2, `neopixelbus` UART1 |
 | Buzzer: R9 (end away from Q3) | GPIO7, `ledc` + `rtttl`, passive, loudest ~4.15 kHz ([docs/10](docs/10-buzzer.md)) | not wired |
 | Light sensor: R3 (end at the sensor) | GPIO3, `adc` in two ranges (with and without the pin's pull-down); auto brightness, off by default; needs foam against LED light ([docs/11](docs/11-light-sensor.md)) | not wired |
+| IR receiver: left leg (from the front, legs down) | GPIO4, `remote_receiver`, `rmt_symbols: 48`. Shares the RMT interrupt with chain B: both must be cache-safe (`CONFIG_RMT_TX_ISR_CACHE_SAFE`, `CONFIG_RMT_RX_ISR_CACHE_SAFE`), or it fails at start-up ([docs/12](docs/12-remote.md)) | not wired |
 | Presets | ESPHome preferences (NVS) | Two flash sectors of our own at 0x100000 (`FlashPair`), with the schedule, the live settings presets cover and the NTP server |
 | Other saved settings | ESPHome preferences (NVS), no practical limit | ESPHome's store: 512 bytes (128 words), nearly full; check with `tools/saved_settings.py` |
 

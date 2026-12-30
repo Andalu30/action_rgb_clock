@@ -56,6 +56,7 @@ All in the board file, `ledclock-esp32c3.yaml` (`ledc` output + `rtttl`). The ES
 | What | Where |
 |---|---|
 | Three groups of four beeps when a countdown reaches 0 | Switch **Countdown beep** (on by default, saved); also on the editor page, under Clock |
+| A 30 ms tick for each button of the [remote](12-remote.md) | Switch **Remote beep** (on by default, saved); also on the editor page, under Clock |
 | Any tune, in [RTTTL](https://esphome.io/components/rtttl/) format | Home Assistant action `esphome.ledclock_play_tune` (`tune`) |
 | The beeps, then a short tune | Button **Buzzer test** (Test); on the editor page, **Test the buzzer** |
 

@@ -57,7 +57,7 @@ The canvas no longer stores "on/off/icon" but **which layer and area lit each LE
 
 ### Overlays
 
-Six slots (a message on each of the five areas plus a pop-up can all be up at once). Each has an area (big / top right / bottom right / whole face / icons), a source (message or pop-up), a priority, a text, a duration (0 = until cleared), a colour (area / accent / RGB) and blink. A new message replaces the previous message on the same area; pop-ups (timezone, preset name) have their own slot per area and a higher priority, so a message comes back when the pop-up ends. When all slots are taken, the lowest priority, oldest goes. A text longer than its area scrolls and stays at least one full pass.
+Seven slots (a message on each of the five areas, a pop-up and a remote button can all be up at once). Each has an area (big / top right / bottom right / whole face / icons), a source (message, pop-up or remote button), a priority, a text, a duration (0 = until cleared), a colour (area / accent / RGB) and blink. A new message replaces the previous message on the same area; pop-ups (timezone, preset name) have their own slot per area and a higher priority, so a message comes back when the pop-up ends. Feedback for the [remote's buttons](12-remote.md) goes above both, and is the only one that also shows while asleep and *Dark*. When all slots are taken, the lowest priority, oldest goes. A text longer than its area scrolls and stays at least one full pass.
 
 Sources: Home Assistant actions (`show_message`, `show_text`, `clear_messages`), the Message entities (text, area, duration, style, Show / Clear), the editor (which uses those entities), and the clock itself (pop-ups, "Show IP address").
 

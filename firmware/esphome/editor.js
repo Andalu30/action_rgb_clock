@@ -39,6 +39,7 @@ const ID = {
   msgShow: 'button/Show message', msgClear: 'button/Clear messages',
   cdArea: 'select/Countdown shows on',
   cdBeep: 'switch/Countdown beep', buzzerTest: 'button/Buzzer test', // boards with the buzzer wired
+  remote: 'switch/Remote control', remoteBeep: 'switch/Remote beep', // boards with the IR receiver wired
   // Boards with the light sensor wired
   autoOn: 'switch/Auto brightness', autoLearn: 'switch/Auto brightness learns', autoMin: 'number/Auto brightness minimum',
   autoDark: 'number/Auto brightness dark level', autoBright: 'number/Auto brightness bright level',
@@ -683,6 +684,10 @@ function build() {
           h('div', { class: 'grid' }, switchCtl(ID.cdBeep, 'Beep when a countdown ends')),
           h('div', { class: 'actions' },
             h('button', { onclick: () => post(ID.buzzerTest, 'press'), title: 'The countdown beeps, then a short tune' }, 'Test the buzzer'))),
+        onlyWith(ID.remote,
+          h('h3', {}, 'Remote control'),
+          h('div', { class: 'grid' }, switchCtl(ID.remote, "Use the clock's remote"), switchCtl(ID.remoteBeep, 'Beep on each button')),
+          h('p', { class: 'note' }, 'Set: next preset. Display colour: next colour; hold for the next effect. Brightness: 10 to 100 %; hold for auto brightness. Count: shows the countdown; Set picks hours, minutes or seconds, + and − change them, Count again starts and pauses it, hold to reset. + and − otherwise: brightness. OK: back to the normal screen, stop the beeping, clear messages.')),
         h('h3', {}, 'Time sync'),
         h('div', { class: 'grid' },
           selectCtl(ID.syncShow, 'Manual sync shows'), numberCtl(ID.syncFor, 'For at least')),

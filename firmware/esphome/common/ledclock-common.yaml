@@ -247,6 +247,12 @@ globals:
   # a light sensor; 1 = no dimming. Never touches the Display light itself, so no saved setting
   # or preset changes with the light.
   - {id: g_auto_level, type: float, initial_value: '1.0f'}
+  # The countdown on the big digits for now, over whatever they normally show (the remote's Count
+  # button). Not a setting: nothing saved changes.
+  - {id: g_cd_screen, type: bool, initial_value: 'false'}
+  - {id: g_cd_part, type: int, initial_value: '1'}           # what + and - set (ledclock::CountdownPart)
+  - {id: g_cd_edit, type: bool, initial_value: 'false'}      # paused: changing the time left
+  - {id: g_cd_touched, type: uint32_t, initial_value: '0'}   # millis() of the last button
   # Presets live in ledclock.h (PresetStore): one flash entry per slot on the ESP32, two own
   # flash sectors (FlashPair) on the ESP8266. Messages and pop-ups:
   # ledclock::overlays().
@@ -1523,6 +1529,28 @@ interval:
             s.alt_small = id(sel_alt_small).active_index().value_or(ALT_SAME);
             s.alt_every = (int) id(n_alt_every).state;
             s.alt_for = (int) id(n_alt_for).state;
+            if (id(g_cd_screen)) {
+              s.big = BIG_COUNTDOWN;
+              s.alt_big = ALT_SAME;
+            }
+            // Setting the countdown takes the whole face. On the big digits and an hour or more,
+            // it takes the top right for its seconds.
+            const int cd_field = s.big == BIG_COUNTDOWN
+                                     ? F_BIG
+                                     : countdown_field(id(sel_cd_area).active_index().value_or(CDA_BIG));
+            const uint32_t cd_ms = cd.state == Countdown::IDLE ? s.countdown_ms : cd.remaining(now);
+            const bool cd_setting = id(g_cd_screen) && (cd.state == Countdown::IDLE ||
+                                                        (cd.state == Countdown::PAUSED && id(g_cd_edit)));
+            const bool cd_seconds = !cd_setting && cd_ms > 3599000 && cd_field == F_BIG &&
+                                    (s.big == BIG_COUNTDOWN ? s.alt_big == ALT_SAME : cd.state != Countdown::IDLE);
+            if (cd_setting || cd_seconds) {   // off, so their icons (C, M, D) are too
+              s.small = SMALL_OFF;
+              s.alt_small = ALT_SAME;
+            }
+            if (cd_setting) {
+              s.date = DATE_OFF;
+              s.alt_date = ALT_SAME;
+            }
             s.pm_icon = id(sel_pm_icon).active_index().value_or(IM_AUTO);
             s.unit_icons = id(sel_unit_icons).active_index().value_or(IM_AUTO);
             s.md_icons = id(sel_md_icons).active_index().value_or(IM_AUTO);
@@ -1539,18 +1567,27 @@ interval:
             render_live(cv, s, st, id(sntp_time).now().is_valid() && !(manual_sync && sync_show == MSS_SCREEN));
             put_drawing(cv, drawing());
             if (cd.state != Countdown::IDLE && s.big != BIG_COUNTDOWN) {   // else the preset shows it already
-              const int field = countdown_field(id(sel_cd_area).active_index().value_or(CDA_BIG));
-              clear_area(cv, field);
-              put_countdown(cv, field, cd, s.countdown_ms, now);
+              clear_area(cv, cd_field);
+              put_countdown(cv, cd_field, cd, s.countdown_ms, now);
             }
+            auto countdown_rows = [&]() {
+              if (cd_setting)
+                put_countdown_setting(cv, cd_ms, id(g_cd_part), now - id(g_cd_touched));
+              else if (cd_seconds)
+                put_countdown_seconds(cv, cd, cd_ms, now);
+            };
+            countdown_rows();
             if (asleep && sleep_show != SLEEP_DIMMED) {
               // Dark: nothing. "Dark, messages show": the messages and a running countdown only.
               cv.clear();
               if (sleep_show == SLEEP_MESSAGES) {
-                if (cd.state != Countdown::IDLE)
-                  put_countdown(cv, s.big == BIG_COUNTDOWN ? F_BIG : countdown_field(id(sel_cd_area).active_index().value_or(CDA_BIG)),
-                                cd, s.countdown_ms, now);
+                if (cd.state != Countdown::IDLE || cd_setting) {
+                  put_countdown(cv, cd_field, cd, s.countdown_ms, now);
+                  countdown_rows();
+                }
                 overlays().render(cv, now, OS_MESSAGE);
+              } else {
+                overlays().render(cv, now, OS_KEY);   // a button of the remote: someone is there
               }
             } else {
               overlays().render(cv, now, asleep ? OS_MESSAGE : -1);   // no pop-ups while asleep

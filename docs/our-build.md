@@ -80,3 +80,5 @@ All of these were chasing the missing ground without knowing it.
 **2026-12-30**
 
 - Foam between the smoked front and the PCB, around the light sensor: no LED light left to measure, and it still sees daylight (2.6 in the room, 23 at the window). Auto brightness now runs, with its levels set by hand; it stays at full brightness until the levels are set or learned ([11](11-light-sensor.md)).
+- Then the IR receiver, wired to GPIO4. It failed at start-up with "out of RMT symbol memory", which was misleading: it couldn't share the LED driver's cache-safe interrupt until its own was made the same. All nine buttons of the original remote read at once. The rows had shown some green flashes that day, so their chain got the RMT memory that was left ([12](12-remote.md)).
+- The buttons took three rounds on the clock: Count first started the countdown without showing it, then set only minutes, and now uses the whole face for hours, minutes and seconds. The light sensor's readings were flooding Home Assistant, every 2 s; they are now sent when they change.
