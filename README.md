@@ -149,6 +149,8 @@ tools/
 - [x] Light sensor: traced, wired, shielded with foam; auto brightness, with levels set by hand or learned ([11](docs/11-light-sensor.md))
 - [x] Remote control: IR receiver wired, all nine buttons read and in use ([12](docs/12-remote.md))
 - [ ] Remote control, a first version: refine it with use. Give the Alarm button an alarm (a time, the buzzer, the AL icons), and test [what is left](docs/12-remote.md#tested)
+- [x] NTP server set by hand is the one used ([firmware](firmware/esphome/README.md#time-sync)). Tested on the C3 clock 2026-12-30: after a reboot a pool server answered first and the set one 2 s later, and *Sync time now* asks it. An outage of that server was only simulated
+- [ ] NTP pool: ask for a [vendor zone](https://www.ntppool.org/en/vendors.html) (free for open source, `0.<name>.pool.ntp.org`), which the pool wants from software that ships with it as the default
 - [ ] Watch the date and temperature rows for green flashes over some days, with Refresh on *Smooth* (chain B has 144 RMT symbols since 2026-12-30)
 - [ ] Add the rest to ESPHome: buttons, alarm
 - [ ] Reinforce the USB-C daughterboard, reassemble
