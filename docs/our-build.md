@@ -18,6 +18,7 @@ What happened converting *our* unit, kept apart from the research (01–05) and 
 | **Temperature hundreds "1" removed** (5B and 5C, R11 #0/#1). 5B's input got shorted to ground while fixing the above. | Chain B is 43 LEDs instead of 45; the "1" (only needed at 100°+) can't light. | Jumper from 8B feeds the third temperature LED. Firmware: `temp_hundreds_removed: "2"`, `chain_b_leds: "43"` in `ledclock-esp32c3.yaml`. |
 | R6 pad lifted during an early rework. | None now; hours work. | — |
 | GPIO6/GPIO7 carried minutes/temperature data in the earlier 4-wire wiring. | None: the jumpers feed those chains now. | Firmware holds GPIO6 low as a spare pin; GPIO7 drives the buzzer since 2026-12-29 ([10](10-buzzer.md)). |
+| **Bad connection on the buzzer wire** (GPIO7 → R9), found 2026-12-30. | Faint random clicks and short buzzing from an idle buzzer. Wi-Fi was the first theory, and wrong. | Reconnected ([10](10-buzzer.md#clicks-and-buzzing-a-bad-connection)). |
 
 ## Detours, and what they taught us
 
@@ -80,5 +81,6 @@ All of these were chasing the missing ground without knowing it.
 **2026-12-30**
 
 - Foam between the smoked front and the PCB, around the light sensor: no LED light left to measure, and it still sees daylight (2.6 in the room, 23 at the window). Auto brightness now runs, with its levels set by hand; it stays at full brightness until the levels are set or learned ([11](11-light-sensor.md)).
+- The buzzer clicked and buzzed at random while idle. Wi-Fi traffic and LED redraws made no difference, and one buzz came and went at a fixed brightness; with its wire moved from GPIO7 to ground it was silent, and reconnecting it fixed it. Again a contact fault that looked like firmware ([10](10-buzzer.md#clicks-and-buzzing-a-bad-connection)).
 - Then the IR receiver, wired to GPIO4. It failed at start-up with "out of RMT symbol memory", which was misleading: it couldn't share the LED driver's cache-safe interrupt until its own was made the same. All nine buttons of the original remote read at once. The rows had shown some green flashes that day, so their chain got the RMT memory that was left ([12](12-remote.md)).
 - The buttons took three rounds on the clock: Count first started the countdown without showing it, then set only minutes, and now uses the whole face for hours, minutes and seconds. The light sensor's readings were flooding Home Assistant, every 2 s; they are now sent when they change.
