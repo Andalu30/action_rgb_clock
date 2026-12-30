@@ -39,7 +39,7 @@ node --check editor.js
 python ../../tools/saved_settings.py ledclock-esp8266.yaml --no-generate   # after a compile
 ```
 
-**Done means CI would pass:** both board files compile, the ESP8266's saved settings fit (`tools/saved_settings.py`; run it whenever you add or remove a saved setting), and `grep -E "(src/main\.cpp|ledclock\.h):[0-9]+:[0-9]+: warning:"` on the compile log finds nothing (the YAML lambdas end up in `main.cpp`). Report RAM and flash for a firmware change (main after #5: C3 125,802 B RAM, 1,102,168 B flash; ESP8266 53,380 B / 563,220 B; CI lists them in each run's summary).
+**Done means CI would pass:** both board files compile, the ESP8266's saved settings fit (`tools/saved_settings.py`; run it whenever you add or remove a saved setting), and `grep -E "(src/main\.cpp|ledclock\.h):[0-9]+:[0-9]+: warning:"` on the compile log finds nothing (the YAML lambdas end up in `main.cpp`). Report RAM and flash for a firmware change (main after #10: C3 131,054 B RAM, 1,159,200 B flash; ESP8266 53,984 B / 566,888 B; CI lists them in each run's summary).
 
 ## Rules that protect the clock and the user
 
