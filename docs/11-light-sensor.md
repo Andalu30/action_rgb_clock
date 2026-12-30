@@ -2,13 +2,13 @@
 
 The clock's own ambient light sensor, read by the ESP32-C3 with one wire, for auto brightness. Traced, wired and first measured on our clock on 2026-12-29.
 
-**Status:** the sensor works and tells a lit room from a dark one. Auto brightness is in the firmware but **off by default and not yet judged in use**: the clock's own LEDs shine into the sensor. Still to do: [below](#still-to-do).
+**Status:** the sensor works and tells a lit room from a dark one. Auto brightness is in the firmware but **off by default and not yet judged in use**. Foam around the sensor stopped the clock's own LEDs from shining into it (2026-12-30). Still to do: [below](#still-to-do).
 
 ## In short
 
 - **Wire:** ESP **GPIO3 → R3**, on the end at the sensor (not the GND end). The board already has the rest.
 - **Clean the flux off.** R3 is 1 MΩ, so flux residue around the joint gave a false reading of 1.6–1.9 V in the dark.
-- **The LEDs leak into it.** At high brightness they outshine the room, so the sensor needs shielding from the sides.
+- **The LEDs leak into it.** At high brightness they outshine the room, so shield the sensor from the sides. With foam between the smoked front and the PCB, no leak was left to measure.
 
 ## The circuit
 
@@ -50,7 +50,18 @@ Measured after cleaning, smoked front on, no shielding, display off unless noted
 | Ceiling light on, display red at 79% | at the limit | 0.09 V |
 | Ceiling light on, display white at 100% | at the limit | 0.115 V |
 
-One evening, one lamp, and the clock was moved between some readings, so take the room values as rough. The bright range is coarse below about 0.1 V; it is only used when the dim one is near its limit. A phone torch at the window, measured before cleaning, gave 0.8–1.7 V in the bright range and briefly reached its limit. Daylight is not measured yet.
+One evening, one lamp, and the clock was moved between some readings, so take the room values as rough. The bright range is coarse below about 0.1 V; it is only used when the dim one is near its limit. A phone torch at the window, measured before cleaning, gave 0.8–1.7 V in the bright range and briefly reached its limit.
+
+### With foam (2026-12-30)
+
+Foam between the smoked front and the PCB, around the sensor; `tools/light_leak.py`, display off, white at 8, 30 and 70%, and full white:
+
+| | Dim range | Bright range | LED light |
+|---|---:|---:|---|
+| Face down on a table | 0.03–0.06 V | 0.004–0.009 V | none seen |
+| Face up, cloudy daylight through a window | at the limit | 0.122–0.134 V (Light level about 2.6) | none seen |
+
+In both, full white read the same as off. In the daylight test the bright range can't show a leak smaller than about 5% of the light there; the face-down test is the sensitive one.
 
 ## Auto brightness
 
@@ -79,10 +90,8 @@ In the board file, `ledclock-esp32c3.yaml`; the ESP8266 board doesn't have it. A
 
 ## Still to do
 
-Planned for the morning of 2026-12-30, with sunlight, and perhaps black tape or foam between the smoked plastic and the PCB. Shield the sides of the sensor and leave its front open.
-
-1. **How much LED light still gets in:** with Auto brightness off and the light steady, run `python tools/light_leak.py <clock>` (about a minute; it puts the display back). Before shielding, white at 30% added about 0.5 V to the dim range, as much as the ceiling light.
-2. **Daylight:** note Light level in sun, in shade and with the lamp, display off. Check that the bright range isn't at its limit in full sun (Light level near 59).
+1. ~~How much LED light still gets in~~: none to measure with foam (2026-12-30, above). To repeat it: Auto brightness off, steady light, `python tools/light_leak.py <clock>` (about a minute; it puts the display back).
+2. **More light levels, with the foam in:** direct sun, the ceiling light in the evening, a dark room. Cloudy daylight is done (about 2.6). Check that the bright range isn't at its limit in full sun (Light level near 59).
 3. **Calibrate:** display off, **Set dark level** in a dark room, **Set bright level** in normal daylight.
 4. **Turn on Auto brightness** at the usual colour and brightness. Look for: dims when the room goes dark, comes back, no hunting up and down. If it stays bright in the dark, the LEDs still leak in too much.
 5. **Then learning:** on for a few days, and check that the two points stay sensible.
