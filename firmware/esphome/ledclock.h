@@ -1285,6 +1285,25 @@ inline uint8_t parse_colour(const std::string &s, Color *rgb) {
   return OC_AREA;
 }
 
+// =============================================================== the temperature
+
+/// Where the shown temperature comes from (= the "Temperature from" select on boards with a sensor).
+enum TempSource : uint8_t { TS_OWN, TS_HA, TS_HA_ELSE_OWN };
+constexpr uint32_t HA_TEMP_MS = 30 * 60 * 1000;  // Home Assistant's value counts for this long
+
+/// NAN = nothing to show. `ha_at`: when Home Assistant's came (0 = never).
+inline float shown_temperature(int source, float own, float ha, uint32_t ha_at, uint32_t now) {
+  const bool fresh = ha_at != 0 && now - ha_at <= HA_TEMP_MS && !std::isnan(ha);
+  if (source == TS_OWN || (source == TS_HA_ELSE_OWN && !fresh))
+    return own;
+  return fresh ? ha : NAN;
+}
+
+/// A thermistor's temperature (°C): `ohm` now, `ohm25` at 25 °C, `beta` its curve.
+inline float ntc_celsius(float ohm, float ohm25, float beta) {
+  return 1.0f / (1.0f / 298.15f + logf(ohm / ohm25) / beta) - 273.15f;
+}
+
 // =============================================================== the clock's remote control
 
 /// The nine buttons, left to right, top to bottom.
