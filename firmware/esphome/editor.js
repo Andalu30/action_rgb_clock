@@ -40,6 +40,8 @@ const ID = {
   cdArea: 'select/Countdown shows on',
   cdBeep: 'switch/Countdown beep', buzzerTest: 'button/Buzzer test', // boards with the buzzer wired
   remote: 'switch/Remote control', remoteBeep: 'switch/Remote beep', // boards with the IR receiver wired
+  // Boards with the temperature sensor wired
+  tempFrom: 'select/Temperature from', tempFix: 'number/Temperature correction', roomTemp: 'sensor/Room temperature',
   // Boards with the light sensor wired
   autoOn: 'switch/Auto brightness', autoLearn: 'switch/Auto brightness learns', autoMin: 'number/Auto brightness minimum',
   autoDark: 'number/Auto brightness dark level', autoBright: 'number/Auto brightness bright level',
@@ -556,6 +558,15 @@ function sleepInfo() {
   return p;
 }
 
+function roomTempInfo() {
+  const p = h('p', { class: 'note' });
+  views.push(() => {
+    const t = val(ID.roomTemp);
+    const now = cache.has(ID.roomTemp) && t !== null && Number.isFinite(Number(t)) ? `The clock’s own sensor reads ${Number(t).toFixed(1)} °C, correction included.` : 'No reading from the clock’s own sensor.';
+    p.textContent = `${now} To calibrate, put a thermometer next to the clock and change the correction by the difference. Home Assistant’s temperature counts for 30 minutes.`;
+  });
+  return p;
+}
 function autoBrightnessInfo() {
   const p = h('p', { class: 'note' });
   views.push(() => {
@@ -688,6 +699,10 @@ function build() {
           h('h3', {}, 'Remote control'),
           h('div', { class: 'grid' }, switchCtl(ID.remote, "Use the clock's remote"), switchCtl(ID.remoteBeep, 'Beep on each button')),
           h('p', { class: 'note' }, 'Set: next preset. Display colour: next colour; hold for the next effect. Brightness: 10 to 100 %; hold for auto brightness. Count: shows the countdown; Set picks hours, minutes or seconds, + and − change them, Count again starts and pauses it, hold to reset. + and − otherwise: brightness. OK: back to the normal screen, stop the beeping, clear messages.')),
+        onlyWith(ID.tempFrom,
+          h('h3', {}, 'Temperature'),
+          h('div', { class: 'grid' }, selectCtl(ID.tempFrom, 'Temperature from'), numberCtl(ID.tempFix, 'Correction')),
+          roomTempInfo()),
         h('h3', {}, 'Time sync'),
         h('div', { class: 'grid' },
           selectCtl(ID.syncShow, 'Manual sync shows'), numberCtl(ID.syncFor, 'For at least')),

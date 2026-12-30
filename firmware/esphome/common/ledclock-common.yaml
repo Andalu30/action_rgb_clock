@@ -241,6 +241,9 @@ globals:
   - {id: g_ready, type: bool, initial_value: 'false'}      # boot done: react to setting changes
   - {id: g_temp, type: float, initial_value: 'NAN'}        # from Home Assistant, °C
   - {id: g_temp_at, type: uint32_t, initial_value: '0'}    # when it arrived (0 = never)
+  # A board file with its own sensor sets these two; without one, only Home Assistant's counts.
+  - {id: g_own_temp, type: float, initial_value: 'NAN'}                # °C
+  - {id: g_temp_source, type: int, initial_value: 'ledclock::TS_HA'}   # ledclock::TempSource
   - {id: g_text_since, type: uint32_t, initial_value: '0'} # custom text changed (scroll start)
   - {id: g_value, type: float, initial_value: 'NAN'}       # from Home Assistant (set_value)
   # Auto brightness: Live shows this share of the Display brightness. Set by a board file with
@@ -1432,8 +1435,7 @@ sensor:
     accuracy_decimals: 1
     update_interval: 30s
     lambda: |-
-      if (id(g_temp_at) == 0 || millis() - id(g_temp_at) > 30 * 60 * 1000) return NAN;
-      return id(g_temp);
+      return ledclock::shown_temperature(id(g_temp_source), id(g_own_temp), id(g_temp), id(g_temp_at), millis());
     web_server: {sorting_group_id: grp_diag, sorting_weight: 5}
 
 interval:
@@ -1557,8 +1559,8 @@ interval:
             s.ms_style = id(sel_ms_style).active_index().value_or(MS_REAL);
             s.sync_spinner = id(sw_sync_spinner).state;
             Status st;
-            st.temp_valid = id(g_temp_at) != 0 && now - id(g_temp_at) <= 30 * 60 * 1000 && !std::isnan(id(g_temp));
-            st.temp_c = id(g_temp);
+            st.temp_c = shown_temperature(id(g_temp_source), id(g_own_temp), id(g_temp), id(g_temp_at), now);
+            st.temp_valid = !std::isnan(st.temp_c);
             st.value_valid = !std::isnan(id(g_value));
             st.value = id(g_value);
             st.text_age = now - id(g_text_since);
