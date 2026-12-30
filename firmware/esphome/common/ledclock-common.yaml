@@ -247,6 +247,9 @@ globals:
   # a light sensor; 1 = no dimming. Never touches the Display light itself, so no saved setting
   # or preset changes with the light.
   - {id: g_auto_level, type: float, initial_value: '1.0f'}
+  # The countdown on the big digits for now, over whatever they normally show (the remote's Count
+  # button). Not a setting: nothing saved changes.
+  - {id: g_cd_screen, type: bool, initial_value: 'false'}
   # Presets live in ledclock.h (PresetStore): one flash entry per slot on the ESP32, two own
   # flash sectors (FlashPair) on the ESP8266. Messages and pop-ups:
   # ledclock::overlays().
@@ -1523,6 +1526,10 @@ interval:
             s.alt_small = id(sel_alt_small).active_index().value_or(ALT_SAME);
             s.alt_every = (int) id(n_alt_every).state;
             s.alt_for = (int) id(n_alt_for).state;
+            if (id(g_cd_screen)) {
+              s.big = BIG_COUNTDOWN;
+              s.alt_big = ALT_SAME;
+            }
             s.pm_icon = id(sel_pm_icon).active_index().value_or(IM_AUTO);
             s.unit_icons = id(sel_unit_icons).active_index().value_or(IM_AUTO);
             s.md_icons = id(sel_md_icons).active_index().value_or(IM_AUTO);
@@ -1547,7 +1554,7 @@ interval:
               // Dark: nothing. "Dark, messages show": the messages and a running countdown only.
               cv.clear();
               if (sleep_show == SLEEP_MESSAGES) {
-                if (cd.state != Countdown::IDLE)
+                if (cd.state != Countdown::IDLE || id(g_cd_screen))
                   put_countdown(cv, s.big == BIG_COUNTDOWN ? F_BIG : countdown_field(id(sel_cd_area).active_index().value_or(CDA_BIG)),
                                 cd, s.countdown_ms, now);
                 overlays().render(cv, now, OS_MESSAGE);

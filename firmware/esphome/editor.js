@@ -687,7 +687,7 @@ function build() {
         onlyWith(ID.remote,
           h('h3', {}, 'Remote control'),
           h('div', { class: 'grid' }, switchCtl(ID.remote, "Use the clock's remote"), switchCtl(ID.remoteBeep, 'Beep on each button')),
-          h('p', { class: 'note' }, 'Set: next preset. Display colour: next colour; hold for the next effect. Brightness: 10 to 100 %; hold for auto brightness. + and −: brightness, or the minutes of a countdown on the big digits that isn’t running. Count: countdown start / pause; hold to reset. OK: stop the beeping, clear messages.')),
+          h('p', { class: 'note' }, 'Set: next preset. Display colour: next colour; hold for the next effect. Brightness: 10 to 100 %; hold for auto brightness. Count: shows the countdown; + and − set its minutes, Count again starts and pauses it, hold to reset. + and − otherwise: brightness. OK: back to the normal screen, stop the beeping, clear messages.')),
         h('h3', {}, 'Time sync'),
         h('div', { class: 'grid' },
           selectCtl(ID.syncShow, 'Manual sync shows'), numberCtl(ID.syncFor, 'For at least')),

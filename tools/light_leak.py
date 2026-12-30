@@ -39,6 +39,9 @@ async def main(host, levels):
         colour = (was.red, was.green, was.blue)
         steps = [("off", None, None), ("as it was set", was.brightness, colour)] if levels else [("off", None, None)]
         steps += [(f"white {p:g}%", p / 100, WHITE) for p in levels] + [("off again", None, None)]
+        test = key.get("Light sensor test")  # sends the raw voltages; older firmware always does
+        if test is not None:
+            clock.switch_command(test, True)
         try:
             for name, brightness, rgb in steps:
                 if rgb is None:
@@ -52,6 +55,8 @@ async def main(host, levels):
                 dim, bright = (" ".join(f"{v:.3f}" for v in seen[key[n]]) for n in (DIM, BRIGHT))
                 print(f"{name:14} dim {dim:20} bright {bright}", flush=True)
         finally:
+            if test is not None:
+                clock.switch_command(test, False)
             clock.light_command(light, state=True, brightness=was.brightness, rgb=colour, transition_length=0)
             await asyncio.sleep(0.1)
             clock.light_command(light, state=was.state, transition_length=0)
