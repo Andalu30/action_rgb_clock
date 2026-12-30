@@ -65,11 +65,12 @@ rtttl:
   gain: 50%
 
 # The clock's own IR receiver. Debugging: every code it understands goes to the log.
-# RMT blocks 2-3, the C3's receive half; chain B's LEDs use blocks 0-1.
+# RMT block 3; chain B's LEDs have blocks 0-2. The LEDs must be set up first (they are: a
+# higher setup priority), or the receiver would take block 2.
 remote_receiver:
   id: ir
   pin: {number: "${pin_ir}", inverted: true, mode: {input: true, pullup: true}}
-  rmt_symbols: 96
+  rmt_symbols: 48
   tolerance: 25%
   filter: 50us
   idle: 10ms
@@ -371,7 +372,7 @@ light:
     num_leds: ${chain_b_leds}   # 25 date row + 20 temperature row (minus removed LEDs)
     chipset: WS2812
     channel_colors: GRB
-    rmt_symbols: 96       # the only RMT TX channel, blocks 0-1: 67 µs per refill; blocks 2-3 free for IR
+    rmt_symbols: 144      # the only RMT TX channel, blocks 0-2: 100 µs per refill; block 3 is the IR receiver's
     default_transition_length: 0s
     initial_state: {state: true, red: 0%, green: 0%, blue: 0%}
     power_estimation: {max_current_ma: 500}
