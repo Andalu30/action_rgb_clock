@@ -703,7 +703,8 @@ button:
 
 light:
   # The LED chains: ESPHome's own drivers. Internal, on but black (no boot flash);
-  # the 20 ms interval (common file) draws into them. Current-limited for the 2 A supply.
+  # the 20 ms interval (common file) draws into them. Current-limited for a 2 A supply;
+  # the "Power supply" setting lowers it (SUPPLY_LIMITS in ledclock.h: keep the first the same).
   # Chain A on I2S + DMA: no refill interrupt per LED, so it can't flicker from a late one
   # (docs/08-led-flicker.md). The C3 has one I2S port, so only one chain can use it.
   - platform: i2s_clockless_led_strip

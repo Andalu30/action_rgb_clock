@@ -72,7 +72,7 @@ Both are the ESP8266's hardware ways to send WS2812 data: no CPU timing, so Wi-F
 
 - **GPIO3** is also the USB serial chip's TX line (through a resistor on the D1 mini). Logs still go out on GPIO1 (`logger: hardware_uart: UART0`); nothing can be typed in, which ESPHome doesn't need. While flashing over USB, chain A shows noise.
 - **GPIO2** is a strapping pin (must be high at boot: the D1 mini pulls it up, and an LED input doesn't pull it down) and carries the board's blue LED, which flickers with the data. The logger must not use UART1.
-- **Saved settings:** ESPHome keeps an ESP8266's saved settings in 512 bytes of flash in all (`restore_from_flash: true`), far less than this firmware's (presets alone: 16 × 148 bytes). So on the ESP8266 the presets, the schedule, the active preset, the live settings a preset covers (layout, behaviour, colour choices, effect, custom text, drawn segments) and the NTP server go into **two flash sectors of the clock's own** (at 0x100000, 1 MB into the flash, between the firmware and where an OTA update is staged; `FlashPair` in `ledclock.h`; written alternately, so a power cut loses at most the last change). The live settings are written 5 s after the last change (at most a minute later). The rest (lights, timezone, the sleep window, the clock-wide settings) is ESPHome's as usual: 120 of its 128 words. Not kept across a reboot: the **Message** text. The full map, and the tool that checks the fit (CI runs it): [docs/09](../../docs/09-saved-settings.md).
+- **Saved settings:** ESPHome keeps an ESP8266's saved settings in 512 bytes of flash in all (`restore_from_flash: true`), far less than this firmware's (presets alone: 16 × 148 bytes). So on the ESP8266 the presets, the schedule, the active preset, the live settings a preset covers (layout, behaviour, colour choices, effect, custom text, drawn segments) and the NTP server go into **two flash sectors of the clock's own** (at 0x100000, 1 MB into the flash, between the firmware and where an OTA update is staged; `FlashPair` in `ledclock.h`; written alternately, so a power cut loses at most the last change). The live settings are written 5 s after the last change (at most a minute later). The rest (lights, timezone, the sleep window, the clock-wide settings) is ESPHome's as usual: 122 of its 128 words. Not kept across a reboot: the **Message** text. The full map, and the tool that checks the fit (CI runs it): [docs/09](../../docs/09-saved-settings.md).
 - **RAM and speed:** about 80 KB of RAM for everything, and an 80 MHz CPU without floating point. The **Free heap**, **Largest free block** and **Loop time** sensors (Diagnostics, ESP8266 only) show how it copes; watch them with the editor open and an animated effect on.
 - **No OTA rollback** as on the C3: a firmware that boots but misbehaves stays until the next upload (ESPHome's safe mode still catches boot loops).
 
@@ -161,7 +161,7 @@ What a preset saves:
 | Display brightness | if **Preset includes brightness** is on when saving |
 | Custom text | when one of its areas shows the custom text |
 
-Not in presets (clock-wide settings): Display on/off, timezone, 12-hour clock, leading zero, °C/°F, Refresh, the sync spinner, the alarm icons (status, for automations), where the countdown shows, messages, the event pop-ups, the schedule, the sleep window, NTP. Loading a preset sets the two *includes* switches to what it has, so Save keeps them.
+Not in presets (clock-wide settings): Display on/off, timezone, 12-hour clock, leading zero, °C/°F, Refresh, the power supply, the sync spinner, the alarm icons (status, for automations), where the countdown shows, messages, the event pop-ups, the schedule, the sleep window, NTP. Loading a preset sets the two *includes* switches to what it has, so Save keeps them.
 
 **Preset name for** (seconds, 0 = off): show a preset's name on the big digits for that long when it is loaded (by hand, by Home Assistant or by the schedule).
 
@@ -231,7 +231,7 @@ Settings are saved and survive reboots, except Mode and the test controls.
 | Colours and effects | **Effect** (below) · Effect speed · **Accent colour** light · **Accent colour 2** light · Big digits / Top right / Bottom right / Drawn segments / Icons colour (Display + effect, Accent, Display without effect, Accent 2) · **Area colour in alternate view** (on: an area keeps its colour while it shows its alternate view; off: the Display colour + effect meanwhile) · Icons in digit colour |
 | Sleep | Sleep schedule · Sleep at · Wake at · While asleep · Brightness while asleep · Sleep now · Wake now · Asleep |
 | Schedule | Schedule 1–8 at · Schedule 1–8 preset (*Off* = empty) |
-| Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Spinner while syncing · Sync time now · Manual sync shows · Sync display for · Last time sync · Time source · Time correction · Clock drift ([time sync](#time-sync)) · C3 only: Temperature from (this clock / Home Assistant / Home Assistant, else this clock), Temperature correction, Room temperature ([docs/13](../../docs/13-temperature.md)) |
+| Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Spinner while syncing · Sync time now · Manual sync shows · Sync display for · Last time sync · Time source · Time correction · Clock drift ([time sync](#time-sync)) · **Power supply** ([below](#power-supply)) · C3 only: Temperature from (this clock / Home Assistant / Home Assistant, else this clock), Temperature correction, Room temperature ([docs/13](../../docs/13-temperature.md)) |
 | Test | Test pattern · Find LED chain / index / next / prev / lit · Buzzer test (C3 only) |
 | Diagnostics | Uptime · Wi-Fi signal · Reset reason · IP address · Shown temperature · Restart · C3 only: Light sensor test and its two voltages · ESP8266 only: Free heap · Largest free block · Loop time |
 
@@ -241,6 +241,21 @@ Settings are saved and survive reboots, except Mode and the test controls.
 - *Calm* (default): a chain is sent only when its picture changes (at most 4/s), plus a full refresh every 10 s. Least activity on the data lines, visibly less flicker, especially on sparse screens like Minimal. Animated effects step at 4/s.
 - *Calm digits, fast rows*: big digits as Calm; the rows are sent on every change, so milliseconds run at full speed without touching the big digits.
 - *Smooth*: every frame (50/s). Animations at full rate, and a glitch heals within 20 ms.
+
+### Power supply
+
+**Power supply** says what your USB power supply can give. The clock asks for 2 A; on a smaller one, a bright screen could make the voltage sag and restart the ESP. The setting limits what the LEDs draw, and applies at once:
+
+| Setting | Chain A (big digits, weekdays) | Chain B (date and small rows) | LEDs in all | Left for the ESP and margin |
+|---|---:|---:|---:|---:|
+| 2 A (default) | 900 mA | 500 mA | 1.4 A | 0.6 A |
+| 1.5 A | 700 mA | 400 mA | 1.1 A | 0.4 A |
+| 1 A | 380 mA | 220 mA | 0.6 A | 0.4 A |
+
+- Only screens that would go over are dimmed. Each chain has its own limit, so the big digits can be dimmed while the rows aren't.
+- The current is ESPHome's estimate (20 mA per colour per LED at full level, plus 1 mA per LED), **not measured on the clock yet**.
+- At boot, the display loop applies the saved setting before it draws anything (the LEDs start black).
+- How: ESPHome works out a strip's budget from `max_current_ma` once, at setup. `StripLimiter` in `ledclock.h` has it do that again, through a protected function of ESPHome's (`setup_power_budget_()`): if an ESPHome update renames it, the build fails there. Changing limits at runtime is the idea of WLED's *Maximum PSU Current*, which shares one budget between all its outputs.
 
 ### Home Assistant actions
 
@@ -348,7 +363,7 @@ The steps:
 - **Presets:** `PresetStore` in `ledclock.h`. A preset is a 148-byte struct (`PresetData`); new settings go into its spare bytes, where 0 keeps the old meaning, so saved presets survive firmware updates. ESP32: saved with ESPHome's preferences API, one entry per slot. ESP8266: all slots, the schedule, the live settings and the NTP server in one image, in two flash sectors of our own (`FlashPair`). What is stored where: [docs/09](../../docs/09-saved-settings.md).
 - **Sleep:** `SleepWindow` in `ledclock.h`, ticked every second; the 20 ms loop clears the canvas (or keeps only messages) and caps the brightness while asleep ([docs/07](../../docs/07-display-architecture.md#sleep)). The Preset and schedule selects get their options at runtime from the saved names.
 - **Text:** a best-effort 7-segment font (`glyph()`): digits, letters (some only in one case: `b d n r t`), `- _ = ' " ? ° ( ) /`; `.` shows as a low bar. Fields: big digits 4 characters, date row 3, small row 2; longer text scrolls.
-- **Brightness:** limited by `power_estimation` (900 + 500 mA), not by a colour cap (a `color_correct` cap is applied before gamma and ends up far too dim).
+- **Brightness:** limited by `power_estimation` (900 + 500 mA, less with the [Power supply](#power-supply) setting), not by a colour cap (a `color_correct` cap is applied before gamma and ends up far too dim).
 - **Our unit:** two LEDs are missing (the temperature "1"), set with `temp_hundreds_removed: "2"` and `chain_b_leds: "43"` in its board file; `show_skipping()` leaves them out. Its board file also holds GPIO6 low as a spare pin (it carried data in an earlier wiring).
 - **Buzzer** (C3 only): `ledc` on GPIO7 + `rtttl`, all in the board file, which adds the beep to the common file's `countdown_done` script with `!extend` ([docs/10](../../docs/10-buzzer.md)).
 - **Auto brightness** (C3 only): the board file reads the sensor and sets the global `g_auto_level` (0–1), which the 20 ms loop applies in Live before the sleep cap. The learning is `LightLearner` in `ledclock.h` ([docs/11](../../docs/11-light-sensor.md)).

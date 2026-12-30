@@ -37,7 +37,7 @@ tools/saved_settings.py firmware/esphome/ledclock-esp8266.yaml --markdown   # th
 
 ### The ESP8266's ESPHome store (128 words)
 
-Each value takes its size rounded up to whole words, plus one checksum word. As of 2026-12-22 (the sleep window added, the NTP server moved out, the schedule at 8 entries):
+Each value takes its size rounded up to whole words, plus one checksum word. As of 2026-12-22 (the sleep window added, the NTP server moved out, the schedule at 8 entries), plus Power supply (2026-12-30):
 
 | Setting | Kind | Bytes | Words |
 |---|---|---:|---:|
@@ -58,6 +58,7 @@ Each value takes its size rounded up to whole words, plus one checksum word. As 
 | Manual sync shows | select | 4 | 2 |
 | Message area | select | 4 | 2 |
 | Message style | select | 4 | 2 |
+| Power supply | select | 4 | 2 |
 | Refresh | select | 4 | 2 |
 | Temperature unit | select | 4 | 2 |
 | Timezone | select | 4 | 2 |
@@ -79,9 +80,9 @@ Each value takes its size rounded up to whole words, plus one checksum word. As 
 | Preset name for | number | 4 | 2 |
 | Sync display for | number | 4 | 2 |
 | Timezone name for | number | 4 | 2 |
-| **Total** | | | **120** |
+| **Total** | | | **122** |
 
-**120 of 128 words, 8 free.** Before the sleep window it was 117: the window's five settings (10 words) would have left 1 word, so the NTP server (a 63-character text, 17 words, changed about never) moved into our flash sectors to make room (110). Schedule entries 5–8 then took 8 more: their times are here, their presets with the rest of the schedule in our sectors. Accent colour 2 would have taken 12 (130, over): it lives in our sectors instead (still 118). Area colour in alternate view, a switch, took 2 (120).
+**122 of 128 words, 6 free.** Before the sleep window it was 117: the window's five settings (10 words) would have left 1 word, so the NTP server (a 63-character text, 17 words, changed about never) moved into our flash sectors to make room (110). Schedule entries 5–8 then took 8 more: their times are here, their presets with the rest of the schedule in our sectors. Accent colour 2 would have taken 12 (130, over): it lives in our sectors instead (still 118). Area colour in alternate view, a switch, took 2 (120), and Power supply 2 more (122).
 
 **If it fills up again,** move the next ones out, least important first: Weekday LEDs (saved twice on the ESP8266: here and with the live settings, so 2 words for nothing), then the countdown minutes and seconds, then the message and pop-up timings. The two lights (24 words) stay with ESPHome on purpose: keeping them in our sectors would rewrite a flash sector on every dimming.
 
