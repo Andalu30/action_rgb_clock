@@ -340,6 +340,8 @@ interval:
           // Back to the normal screen 30 s after the last button
           if (id(g_cd_screen) && countdown().state == Countdown::IDLE && millis() - id(g_cd_touched) > 30000)
             id(g_cd_screen) = false;
+          if (millis() - id(g_cd_touched) > 10000)   // paused: back to blinking
+            id(g_cd_edit) = false;
           for (const auto &e : remote_keys().take(millis())) {
             if (!id(sw_remote).state)
               continue;
@@ -365,7 +367,7 @@ interval:
             id(g_cd_touched) = now;
             auto open_countdown = []() {   // starts with the minutes
               if (!id(g_cd_screen))
-                id(g_cd_seconds) = false;
+                id(g_cd_part) = CP_MINUTES;
               id(g_cd_screen) = true;
             };
             // Is the countdown on the big digits: the preset's screen, ours, or shown over another?
@@ -401,26 +403,22 @@ interval:
               case K_PLUS:
               case K_MINUS: {
                 const bool up = e.key == K_PLUS;
-                // The countdown on the big digits, not running: its minutes or seconds. The digits show it.
+                // The countdown on the big digits, not running: set it. The digits show it.
                 if (cd_shown && cd.state != Countdown::RUNNING) {
                   overlays().clear(-1, OS_KEY);
                   open_countdown();
-                  const bool seconds = id(g_cd_seconds);
                   if (cd.state == Countdown::PAUSED) {
-                    const uint32_t step = seconds ? 1000 : 60000;
-                    if (up)
-                      cd.left_ms += step;
-                    else if (cd.left_ms > step)
-                      cd.left_ms -= step;
+                    id(g_cd_edit) = true;
+                    // At least 1 s: 0 would end it on resume
+                    cd.left_ms = std::max<uint32_t>(1, step_countdown((cd.left_ms + 999) / 1000, id(g_cd_part), up)) * 1000;
                   } else {
                     cd.reset();
-                    if (seconds) {   // around at 59, without touching the minutes
-                      const int s = ((int) id(n_cd_sec).state + (up ? 1 : 59)) % 60;
-                      id(n_cd_sec).make_call().set_value(s).perform();
-                    } else {
-                      const float m = id(n_cd_min).state + (up ? 1 : -1);
-                      id(n_cd_min).make_call().set_value(clamp(m, 0.0f, 5999.0f)).perform();
-                    }
+                    const uint32_t was = (uint32_t) id(n_cd_min).state * 60 + (uint32_t) id(n_cd_sec).state;
+                    const uint32_t s = step_countdown(was, id(g_cd_part), up);
+                    if (s / 60 != was / 60)
+                      id(n_cd_min).make_call().set_value(s / 60).perform();
+                    if (s % 60 != was % 60)
+                      id(n_cd_sec).make_call().set_value(s % 60).perform();
                   }
                 } else {
                   set_brightness(step_brightness(percent, up));
@@ -428,13 +426,13 @@ interval:
                 break;
               }
               case K_SET: {
-                // Setting the countdown: minutes <-> seconds. Otherwise the next preset.
+                // Setting the countdown: minutes, seconds, hours, around. Otherwise the next preset.
                 if (id(g_cd_screen) && (cd.state == Countdown::IDLE || cd.state == Countdown::PAUSED)) {
-                  id(g_cd_seconds) = !id(g_cd_seconds);
-                  if (cd.state == Countdown::PAUSED)
-                    say(id(g_cd_seconds) ? "SEC" : "Min");
+                  overlays().clear(-1, OS_KEY);
+                  if (cd.state == Countdown::PAUSED && !id(g_cd_edit))
+                    id(g_cd_edit) = true;   // first show what is being set
                   else
-                    overlays().clear(-1, OS_KEY);   // the part being set blinks
+                    id(g_cd_part) = (id(g_cd_part) + 1) % 3;
                   break;
                 }
                 const size_t n = presets().count();   // the option after them is "Custom"
@@ -473,19 +471,19 @@ interval:
                 }
                 break;
               case K_COUNT:   // first the countdown's screen, to set the time; then start / pause
+                id(g_cd_edit) = false;
                 if (hold || cd.state == Countdown::DONE) {
                   id(buzzer_stop).execute();
                   cd.reset();
-                  say(hold ? "rSEt" : "SEt");
+                  if (hold)
+                    say("rSEt");
                 } else if (cd.state == Countdown::RUNNING) {
                   cd.pause(now);
                   say("PAUS");
                 } else if (cd.state == Countdown::PAUSED) {
                   cd.resume(now);
                   say("Go");
-                } else if (!cd_shown) {
-                  say("SEt");
-                } else {
+                } else if (cd_shown) {   // else only open it: the face shows what to set
                   const uint32_t s = (uint32_t) id(n_cd_min).state * 60 + (uint32_t) id(n_cd_sec).state;
                   cd.start(now, s * 1000);
                   say(s > 0 ? "Go" : "0000");

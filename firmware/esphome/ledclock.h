@@ -707,26 +707,42 @@ inline void put_countdown(Canvas &cv, int field, const Countdown &c, uint32_t se
   }
 }
 
-/// Setting the countdown with the remote: minutes and seconds on the big digits, the part + and -
-/// change blinking (`age`: ms since the last button, so it stays lit while you press). From an
-/// hour up it is H:MM, and the seconds show alone as "S 30".
-inline void put_countdown_setting(Canvas &cv, uint32_t set_ms, bool seconds, uint32_t age) {
-  const uint32_t s = set_ms / 1000;
-  const bool hide = age % 1000 >= 700, hours = s >= 3600;
-  std::string text;
-  if (hours && seconds)
-    text = hide ? "S" : fmt("S %02d", (int) (s % 60));
-  else if (hours)
-    text = hide ? "" : fmt("%2d%02d", (int) std::min<uint32_t>(s / 3600, 99), (int) (s / 60 % 60));
-  else if (hide)
-    text = seconds ? fmt("%02d", (int) (s / 60)) : fmt("  %02d", (int) (s % 60));
-  else
-    text = fmt("%02d%02d", (int) (s / 60), (int) (s % 60));
-  clear_area(cv, F_BIG);
-  put_text(cv, F_BIG, text, 0);
-  cv.still |= 1 << F_BIG;  // blinking: no animation
-  if (!(hours && seconds))
-    colon_on(cv);
+/// The countdown from an hour up is H:MM on the big digits: its seconds go top right.
+inline void put_countdown_seconds(Canvas &cv, const Countdown &c, uint32_t ms, uint32_t now) {
+  clear_area(cv, F_SMALL);
+  if (c.state == Countdown::PAUSED) {
+    cv.still |= 1 << F_SMALL;
+    if ((now / 500) % 2 == 1)  // blinks with the big digits
+      return;
+  }
+  put_text(cv, F_SMALL, fmt("%02d", (int) ((ms + 999) / 1000 % 60)), 0);
+}
+
+/// Setting the countdown with the remote, on the whole face: hours and minutes on the big digits,
+/// seconds top right, and bottom right the part that + and - change ("Hr", "Min", "SEC"), which
+/// blinks (`age`: ms since the last button, so it stays lit while you press).
+enum CountdownPart : uint8_t { CP_HOURS, CP_MINUTES, CP_SECONDS };
+inline void put_countdown_setting(Canvas &cv, uint32_t ms, int part, uint32_t age) {
+  const uint32_t s = std::min<uint32_t>((ms + 999) / 1000, 359999);
+  const bool hide = age % 1000 >= 700;
+  auto two = [&](int p, uint32_t v) { return hide && part == p ? std::string("  ") : fmt("%02d", (int) v); };
+  for (int field : {F_BIG, F_DATE, F_SMALL}) {
+    clear_area(cv, field);
+    cv.still |= 1 << field;  // blinking: no animation
+  }
+  put_text(cv, F_BIG, two(CP_HOURS, s / 3600) + two(CP_MINUTES, s / 60 % 60), 0);
+  colon_on(cv);
+  put_text(cv, F_SMALL, two(CP_SECONDS, s % 60), 0);
+  put_text(cv, F_DATE, part == CP_HOURS ? "Hr" : part == CP_MINUTES ? "Min" : "SEC", 0);
+}
+/// One step of + or - on one part of a time in seconds; it goes around (99 h, 59 min, 59 s) without
+/// touching the other parts.
+inline uint32_t step_countdown(uint32_t s, int part, bool up) {
+  s = std::min<uint32_t>(s, 359999);
+  uint32_t v[3] = {s / 3600, s / 60 % 60, s % 60};
+  const uint32_t size = part == CP_HOURS ? 100 : 60;
+  v[part] = (v[part] + (up ? 1 : size - 1)) % size;
+  return v[0] * 3600 + v[1] * 60 + v[2];
 }
 
 // =============================================================== the screen
