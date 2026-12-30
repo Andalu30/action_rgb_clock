@@ -115,7 +115,7 @@ The order was first published by [ThinkPadNL][prior] ([02](../docs/02-prior-art.
 
 **ESP wiring (all 4 resistors removed):** GPIO10 → R6 pad, GPIO5 → R2 pad (LED side), jumpers Mon DOUT → R1 data and 8B DOUT → R11 data, plus 5 V and GND: [06](../docs/06-led-conversion.md). On an ESP8266 (D1 mini): GPIO3 (RX) instead of GPIO10 and GPIO2 (D4) instead of GPIO5 ([06](../docs/06-led-conversion.md#esp8266-wemos-d1-mini)).
 
-**Power budget:** 113 LEDs × ~60 mA ≈ 6.8 A worst case vs a 2 A PSU → the firmware limits current with ESPHome `power_estimation`: 900 mA (chain A) and 500 mA (chain B).
+**Power budget:** 113 LEDs × ~60 mA ≈ 6.8 A worst case vs a 2 A PSU → the firmware limits current with ESPHome `power_estimation`: 900 mA (chain A) and 500 mA (chain B). For a smaller supply, the clock's [**Power supply** setting](../firmware/esphome/README.md#power-supply) lowers both.
 
 ## Peripherals: status
 

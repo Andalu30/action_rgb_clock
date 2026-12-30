@@ -90,6 +90,39 @@ inline void show_skipping(Frame &f, int skip_from, int skip_n, Strip *strip, int
   strip->schedule_show();
 }
 
+// =============================================================== power supply
+
+/// What the LEDs of each chain may draw (mA, ESPHome's estimate), by the "Power supply" select's
+/// order (new ones go last). The rest of the supply is for the ESP and some margin. The first is
+/// the board files' max_current_ma, the limit until the display loop first runs.
+struct SupplyLimit {
+  float a, b;
+};
+constexpr SupplyLimit SUPPLY_LIMITS[] = {
+    {900, 500},   // 2 A
+    {700, 400},   // 1.5 A
+    {380, 220},   // 1 A
+};
+
+/// ESPHome works out a strip's budget from max_current_ma once, at setup. This does it again for
+/// a new limit, with ESPHome's own (protected) function, so it applies from the next frame on.
+struct StripLimiter : public Strip {
+  static void set(Strip *strip, float max_ma) {
+    strip->set_max_current_ma(max_ma);
+    (strip->*(&StripLimiter::setup_power_budget_))();
+    strip->schedule_show();   // Calm may not send a frame for 10 s
+  }
+};
+
+inline void apply_supply(size_t option, Strip *strip_a, Strip *strip_b) {
+  if (option >= sizeof(SUPPLY_LIMITS) / sizeof(SUPPLY_LIMITS[0]))
+    option = 0;
+  const SupplyLimit &limit = SUPPLY_LIMITS[option];
+  StripLimiter::set(strip_a, limit.a);
+  StripLimiter::set(strip_b, limit.b);
+  ESP_LOGI("power", "LED current limit: %.0f + %.0f mA", limit.a, limit.b);
+}
+
 // =============================================================== LED map
 
 // 7-segment glyphs, bit 0..6 = segment a..g

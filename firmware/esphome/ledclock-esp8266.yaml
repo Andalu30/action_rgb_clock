@@ -41,7 +41,8 @@ logger:
 
 light:
   # The LED chains. Internal, on but black (no boot flash); the 20 ms interval (common file)
-  # draws into them. Current-limited for the 2 A supply.
+  # draws into them. Current-limited for a 2 A supply;
+  # the "Power supply" setting lowers it (SUPPLY_LIMITS in ledclock.h: keep the first the same).
   - platform: neopixelbus
     id: strip_a
     name: Chain A (R6 + R1)

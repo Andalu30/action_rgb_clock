@@ -942,6 +942,18 @@ select:
     options: ["°C", "°F"]
     initial_option: "°C"
     web_server: {sorting_group_id: grp_clock, sorting_weight: 4}
+  # What the USB power supply can give: limits the LEDs' current, so bright screens get dimmed on
+  # a small one. Order = ledclock::SUPPLY_LIMITS. The display loop applies it.
+  - platform: template
+    id: sel_supply
+    name: Power supply
+    icon: mdi:power-plug
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    options: ["2 A", "1.5 A", "1 A"]
+    initial_option: "2 A"
+    web_server: {sorting_group_id: grp_clock, sorting_weight: 10}
 
   # ---------------------------------------------------------------- test
   - platform: template
@@ -1458,6 +1470,17 @@ interval:
           static HourChime chime;
           static uint32_t last_a = 0, last_b = 0, full_a = 0, full_b = 0;
           const uint32_t now = millis();
+
+          // The LEDs' current limit, before anything is drawn: this loop already runs while Wi-Fi
+          // connects at boot, before on_boot, and a small power supply needs the limit then too.
+          static int supply = -1;
+          const int supply_now = (int) id(sel_supply).active_index().value_or(0);
+          if (supply_now != supply) {
+            supply = supply_now;
+            apply_supply(supply, static_cast<Strip *>(id(strip_a).get_output()),
+                         static_cast<Strip *>(id(strip_b).get_output()));
+          }
+
           const int mode = (int) id(sel_mode).active_index().value_or(MODE_LIVE);
 
           // Countdown: runs in every mode; event at 0. While not idle it shows on its area;
