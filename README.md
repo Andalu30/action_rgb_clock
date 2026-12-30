@@ -37,13 +37,14 @@ His repository has no licence, so we didn't copy his code: the firmware here is 
 | Buzzer | ✅ on the ESP32-C3 (GPIO7 → R9): countdown beep, tunes from Home Assistant | [10](docs/10-buzzer.md) |
 | Light sensor | ✅ on the ESP32-C3 (GPIO3 → R3): auto brightness; final calibration once it hangs in its place | [11](docs/11-light-sensor.md) |
 | Remote control | ✅ on the ESP32-C3 (GPIO4 → the IR receiver): all nine buttons, with feedback on the display, a beep and Home Assistant events | [12](docs/12-remote.md) |
-| Temperature, buttons | 🔍 found on the PCB; still to trace | [hardware](hardware/README.md#peripherals-status) |
+| Temperature sensor | ✅ on the ESP32-C3 (GPIO1 and 3.3 V → `RT`); not calibrated yet | [13](docs/13-temperature.md) |
+| Buttons | 🔍 found on the PCB; still to trace | [hardware](hardware/README.md#peripherals-status) |
 | ESP8266 (second unit) | 🔧 builds from the same code: Wemos D1 mini, 2 jumpers, `neopixelbus` (DMA + UART1); not yet tried on a clock | [firmware](firmware/esphome/README.md#esp8266) · [06](docs/06-led-conversion.md#esp8266-wemos-d1-mini) |
 
 ## Docs
 
 - **Research, in order:** [01 USB](docs/01-usb-investigation.md) · [02 ThinkPadNL's original](docs/02-prior-art.md) · [03 MCU](docs/03-mcu-m9f6820.md) · [04 options](docs/04-options.md) · [05 disassembly](docs/05-disassembly.md) · [hardware reference](hardware/README.md)
-- **How to convert it:** [06 LED conversion](docs/06-led-conversion.md) (wiring, jumpers, checks, testing) · [firmware](firmware/esphome/README.md) · [07 display architecture](docs/07-display-architecture.md) · [09 saved settings](docs/09-saved-settings.md) · [10 buzzer](docs/10-buzzer.md) · [11 light sensor](docs/11-light-sensor.md) · [12 remote control](docs/12-remote.md)
+- **How to convert it:** [06 LED conversion](docs/06-led-conversion.md) (wiring, jumpers, checks, testing) · [firmware](firmware/esphome/README.md) · [07 display architecture](docs/07-display-architecture.md) · [09 saved settings](docs/09-saved-settings.md) · [10 buzzer](docs/10-buzzer.md) · [11 light sensor](docs/11-light-sensor.md) · [12 remote control](docs/12-remote.md) · [13 temperature](docs/13-temperature.md)
 - **Our build:** [quirks of our unit and the detours we took](docs/our-build.md). Kept separate so the guide stays the clean path.
 - **LED flicker:** [08 why the LEDs flickered and the fix](docs/08-led-flicker.md), tested on the clock.
 - **Working with AI agents:** [AGENTS.md](AGENTS.md), the primer for AI coding agents; also [CLAUDE.md](CLAUDE.md) and the project skills in [`.claude/skills/`](.claude/skills/).
@@ -61,6 +62,7 @@ Remove R6/R1/R2/R11, check every chain has ground and 5 V, then:
 | GPIO7 | R9, the end away from Q3 | the buzzer, optional ([10](docs/10-buzzer.md)) |
 | GPIO3 | R3, the end at the light sensor | the light sensor, optional ([11](docs/11-light-sensor.md)) |
 | GPIO4 | the IR receiver's left leg (from the front, legs down) | the remote, optional ([12](docs/12-remote.md)) |
+| GPIO1, and 3.3 V | one leg each of `RT` | the temperature sensor, optional ([13](docs/13-temperature.md)) |
 | 5V / G | `POWER/+` / GND | don't plug the ESP's USB in at the same time |
 
 With an ESP32-S3 or classic ESP32 (4+ RMT channels), you could wire all four pads directly instead, with a board file of your own (no ready-made one here). Details: [06](docs/06-led-conversion.md#choose-the-wiring).
@@ -102,6 +104,7 @@ docs/
   10-buzzer.md                the clock's own buzzer: wiring, response curve, firmware
   11-light-sensor.md          the clock's own light sensor: wiring, readings, auto brightness
   12-remote.md                the clock's own remote: codes, what the buttons do, settings
+  13-temperature.md           the clock's own temperature sensor: wiring, settings, calibration
   our-build.md                our unit: quirks, detours, lessons, timeline
 hardware/
   README.md                   reference sheet: product, PCB, LED map, peripherals
@@ -139,13 +142,15 @@ tools/
 - [ ] Test: Bluetooth proxy on the C3 clock only (`esp32_ble_tracker` + `bluetooth_proxy`, passive scanning first; the ESP8266 has no BLE). Re-run the [08](docs/08-led-flicker.md) flicker check watching chain B (the rows, still on RMT), watch free heap and loop time for a day, check RAM and flash headroom. Chain B already has all the RMT memory the IR receiver leaves (144 symbols), so if the rows glitch: the proxy behind a switch
 - [ ] Light sensor: calibrate once the clock hangs in its place, then try learning ([steps](docs/11-light-sensor.md#when-the-clock-hangs-in-its-place))
 - [ ] Buzzer: some noise heard from it when it should be quiet (2026-12-30), cause not known yet
-- [ ] Trace temperature sensor and buttons; measure the NTC divider
+- [x] Temperature sensor: wired and on the display ([13](docs/13-temperature.md))
+- [ ] Temperature sensor: [calibrate](docs/13-temperature.md#calibrate) with the case closed, then watch it for a day
+- [ ] Buttons: trace and wire them, if wanted (the remote does the same)
 - [x] Buzzer: traced, wired and measured, countdown beep and tunes ([10](docs/10-buzzer.md))
 - [x] Light sensor: traced, wired, shielded with foam; auto brightness, with levels set by hand or learned ([11](docs/11-light-sensor.md))
 - [x] Remote control: IR receiver wired, all nine buttons read and in use ([12](docs/12-remote.md))
 - [ ] Remote control, a first version: refine it with use. Give the Alarm button an alarm (a time, the buzzer, the AL icons), and test [what is left](docs/12-remote.md#tested)
 - [ ] Watch the date and temperature rows for green flashes over some days, with Refresh on *Smooth* (chain B has 144 RMT symbols since 2026-12-30)
-- [ ] Add the rest to ESPHome: temperature on its row, buttons, alarm
+- [ ] Add the rest to ESPHome: buttons, alarm
 - [ ] Reinforce the USB-C daughterboard, reassemble
 
 ## How this was made

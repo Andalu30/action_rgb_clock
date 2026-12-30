@@ -19,7 +19,7 @@ substitutions:
   friendly_name: LED clock
   ha_name: ledclock   # name with "_" for "-": the countdown event, esphome.ledclock_countdown_done
   # Avoid strapping pins 2/8/9, GPIO21 (U0TXD, boot log) and GPIO0-4 (the
-  # only ADC1 pins: GPIO3 has the light sensor, GPIO4 the IR receiver; keep one for the NTC).
+  # only ADC1 pins: GPIO1 has the thermistor, GPIO3 the light sensor, GPIO4 the IR receiver).
   pin_a: GPIO10     # -> R6 pad, LED side (chain A)
   pin_b: GPIO5      # -> R2 pad, LED side (chain B)
   pin_buzzer: GPIO7 # -> R9, the end away from Q3 (docs/10-buzzer.md)

@@ -54,7 +54,7 @@ Build size with ESPHome 2026.11.1 (as of 2026-12-22, as `esphome compile` report
 - **OTA rollback (ESP32-C3):** after an update over Wi-Fi, leave the clock powered **~1 minute** until the log says `Boot seems successful`. A reset before that makes the bootloader roll back to the previous firmware.
 - **Don't flood the web server:** dozens of requests a second (a script, a scanner) can starve the main loop until the watchdog resets the clock ([docs/08](../../docs/08-led-flicker.md#side-finding-a-flood-of-web-requests-resets-the-clock)). The editor (2 a second) and Home Assistant are fine. Seen on the C3; expect the same or worse on the ESP8266.
 - **Two 5 V sources:** the ESP board is powered from the clock's 5 V. Don't plug its USB in at the same time unless the board has a diode on VBUS.
-- **C3 pins:** keep LED data off the strapping pins (GPIO2/8/9) and GPIO21 (boot log). GPIO0–4 are the only ADC pins usable with Wi-Fi on: GPIO3 reads the light sensor, keep one for the NTC.
+- **C3 pins:** keep LED data off the strapping pins (GPIO2/8/9) and GPIO21 (boot log). GPIO0–4 are the only ADC pins usable with Wi-Fi on: GPIO3 reads the light sensor, GPIO1 the thermistor.
 - **Time:** ESPHome 2026 doesn't set libc's `TZ` on the ESP32, so `localtime()` returns UTC. Use ESPHome's `epoch_to_local_tm()` with `get_global_tz()` (as `ledclock.h` does, on every board).
 - The editor may flag `!secret` / `!lambda` as unknown YAML tags; ESPHome handles them fine.
 
@@ -135,7 +135,7 @@ The clock syncs with NTP on its own every 15 minutes (ESPHome's `sntp`, three se
 
 - A **live preview**: what every LED shows right now (colours, effects, animations, messages). The editor asks the clock for it twice a second (`GET /face`), and only while it is on screen: not on the stock page, not in a background tab, not with **● Live** off (remembered per browser; the last picture stays, dimmed). The clock builds it only while asked and sends it only to that browser, never to Home Assistant, so with no editor open there is no extra Wi-Fi traffic. Click an area to jump to its setting; with **✎ Draw segments**, click segments and icons to light them on top (drawn segments, saved in the preset).
 - **Presets** as buttons (click = load), with Save, Save as…, Rename…, Delete, the two *save with it* switches and Restore built-in presets. It checks names before sending them (too long, reserved), asks before saving over a different preset, and only presses Save once the clock has taken the name.
-- Every setting a preset holds (Layout, Behaviour, Colours and colour per area), **Messages** (send one to any area), the [schedule](#schedule), and the clock-wide settings. What only one board has (the C3's buzzer, light sensor and remote) shows only there.
+- Every setting a preset holds (Layout, Behaviour, Colours and colour per area), **Messages** (send one to any area), the [schedule](#schedule), and the clock-wide settings. What only one board has (the C3's buzzer, light sensor, remote and temperature sensor) shows only there.
 
 Settings go through the entities' REST API and event stream, the same as the stock UI and Home Assistant, so all three always agree and anything changed in one shows in the others. Changes apply to the clock at once; a preset only changes when you save it. Works on a phone too.
 
@@ -230,7 +230,7 @@ Settings are saved and survive reboots, except Mode and the test controls.
 | Colours and effects | **Effect** (below) · Effect speed · **Accent colour** light · **Accent colour 2** light · Big digits / Top right / Bottom right / Drawn segments / Icons colour (Display + effect, Accent, Display without effect, Accent 2) · **Area colour in alternate view** (on: an area keeps its colour while it shows its alternate view; off: the Display colour + effect meanwhile) · Icons in digit colour |
 | Sleep | Sleep schedule · Sleep at · Wake at · While asleep · Brightness while asleep · Sleep now · Wake now · Asleep |
 | Schedule | Schedule 1–8 at · Schedule 1–8 preset (*Off* = empty) |
-| Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Spinner while syncing · Sync time now · Manual sync shows · Sync display for · Last time sync · Time source · Time correction · Clock drift ([time sync](#time-sync)) |
+| Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Spinner while syncing · Sync time now · Manual sync shows · Sync display for · Last time sync · Time source · Time correction · Clock drift ([time sync](#time-sync)) · C3 only: Temperature from (this clock / Home Assistant / Home Assistant, else this clock), Temperature correction, Room temperature ([docs/13](../../docs/13-temperature.md)) |
 | Test | Test pattern · Find LED chain / index / next / prev / lit · Buzzer test (C3 only) |
 | Diagnostics | Uptime · Wi-Fi signal · Reset reason · IP address · Shown temperature · Restart · C3 only: Light sensor test and its two voltages · ESP8266 only: Free heap · Largest free block · Loop time |
 
@@ -251,7 +251,7 @@ Home Assistant names them after the node name, with `_` for `-`: `esphome.ledclo
 | `esphome.ledclock_show_text` (`message`, `area`, `seconds`, `color`, `blink`) | Text on any area for `seconds` (0 = until cleared): `area` = `big`, `top`, `bottom`, `face`, `icons`; `color` = `""` (the area's), `accent`, `accent2`, `#rrggbb` or red / green / blue / white / yellow / orange / purple / cyan / pink; `blink` true/false. `{abg}` = raw segments |
 | `esphome.ledclock_clear_messages` (`area`) | Remove messages from an area (`""` or `all`: every area) |
 | `esphome.ledclock_set_value` (`value`) | The number areas set to *Value* show. Kept until replaced |
-| `esphome.ledclock_set_temperature` (`celsius`) | Temperature for the temperature fields. Shown as `--` if none arrived in 30 min |
+| `esphome.ledclock_set_temperature` (`celsius`) | Temperature for the temperature fields. Counts for 30 min, then `--`. On the C3 it needs **Temperature from** set to one of the Home Assistant options: the default is the clock's own sensor |
 | `esphome.ledclock_start_countdown` (`seconds`) | Start a countdown and show it; event `esphome.ledclock_countdown_done` at 0 |
 | `esphome.ledclock_play_tune` (`tune`) | C3 only: play an RTTTL tune on the buzzer; expect distortion ([docs/10](../../docs/10-buzzer.md)) |
 
@@ -352,10 +352,11 @@ The steps:
 - **Buzzer** (C3 only): `ledc` on GPIO7 + `rtttl`, all in the board file, which adds the beep to the common file's `countdown_done` script with `!extend` ([docs/10](../../docs/10-buzzer.md)).
 - **Auto brightness** (C3 only): the board file reads the sensor and sets the global `g_auto_level` (0–1), which the 20 ms loop applies in Live before the sleep cap. The learning is `LightLearner` in `ledclock.h` ([docs/11](../../docs/11-light-sensor.md)).
 - **Remote** (C3 only): `remote_receiver` on GPIO4; `RemoteKeys` in `ledclock.h` makes presses and holds of the codes, a 20 ms interval in the board file acts on them ([docs/12](../../docs/12-remote.md)).
+- **Temperature** (C3 only): the board file reads the thermistor on GPIO1 and sets `g_own_temp` and `g_temp_source`; without them the display uses Home Assistant's value ([docs/13](../../docs/13-temperature.md)).
 
 ## Ideas
 
 - **Presets, later:** schedule entries per weekday; per-row colours; a preset playlist (cycle through presets, like WLED's).
-- **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. Buttons → `binary_sensor` (switch screens).
+- **Buttons** → `binary_sensor` (switch screens).
 - PM icon as a "Wi-Fi lost" warning.
 - Time: with no network, expect ~1–3 s/day drift (**Clock drift** measures yours); DST keeps working offline once synced. Milliseconds are a show-off: NTP is only good to ±10–50 ms.

@@ -92,7 +92,7 @@ Firmware: four `neopixelbus` lights in the board file instead of `strip_a`/`stri
 - Start the strips **on but black** (`initial_state`), or they flash full white at boot.
 - **Feed the LEDs from DMA, or give the RMT driver a big buffer.** A late RMT refill interrupt corrupts the rest of the frame (mostly green). On a C3: one chain on `i2s_clockless_led_strip` (DMA), the other on RMT with `rmt_symbols: 96`, and `CONFIG_RMT_TX_ISR_CACHE_SAFE` so refills go on during flash writes. Details and tests: [08](08-led-flicker.md).
 - **Send only what changed.** Re-sending unchanged frames gives the LEDs more chances to glitch: on this clock, sending each chain only when its picture changes (plus a full refresh every 10 s) visibly reduces flicker. The chains are separate wires, so each can follow its own rule (fast for a milliseconds row, calm for the big digits). Re-sending every frame instead heals a glitch within one frame.
-- **ESP32-C3 pins:** keep data off strapping pins 2/8/9 and GPIO21; GPIO0–4 are the only ADC pins with Wi-Fi on (GPIO3 reads the light sensor; keep one for the NTC).
+- **ESP32-C3 pins:** keep data off strapping pins 2/8/9 and GPIO21; GPIO0–4 are the only ADC pins with Wi-Fi on (GPIO3 reads the light sensor, GPIO1 the thermistor).
 - **ESP8266 pins:** only GPIO3 (DMA) and GPIO2 (UART1) send LED data in hardware; anything else is bit-banged.
 - **OTA rollback (ESP32-C3):** after an update over Wi-Fi, leave it powered ~1 minute, or it rolls back.
 - **3.3 V data** is below the WS2812 spec (VIH = 0.7 × 5 V = 3.5 V). With short wires and a sound ground it works, as it did for ThinkPadNL. If a build glitches at high brightness anyway, a 74AHCT125 powered from 5 V on the data lines is the proper fix.
