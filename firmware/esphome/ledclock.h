@@ -2818,4 +2818,64 @@ inline std::string describe(int chain, int idx) {
   return buf;
 }
 
+// ---------------------------------------------------------------- auto brightness (boards with a light sensor)
+
+// Learns the two calibration points of auto brightness from the light of the last days: a
+// histogram of the light level (logarithmic bins) whose old samples fade away. Dark is the level
+// it is below 5% of the time, bright the one it is above 10% of the time (~2.4 h a day), so a
+// torch or a minute in the dark doesn't count, and the points follow the seasons.
+class LightLearner {
+ public:
+  static constexpr int BINS = 48;
+  static constexpr float LOWEST = 0.005f, HIGHEST = 60.0f;
+  static constexpr int SAMPLES_PER_HOUR = 1800;  // one every 2 s
+  static constexpr int FIRST_HOURS = 24;         // see a whole day before changing anything
+  static constexpr float FADE = 0.9862f;         // per hour: a sample's weight falls to 1/e in 3 days
+  static constexpr float STEP = 0.1f;            // per hour: how far the points move to what was seen
+  static constexpr float MIN_RATIO = 8.0f;       // bright / dark, at least: weeks of dark stay dark
+
+  /// One sample. True once an hour, after the first day: call step().
+  bool add(float light) {
+    const float x = std::log(std::min(HIGHEST, std::max(LOWEST, light)) / LOWEST) / width_();
+    weight_[std::min(BINS - 1, (int) x)] += 1.0f;
+    if (++samples_ < SAMPLES_PER_HOUR)
+      return false;
+    samples_ = 0;
+    for (float &w : weight_)
+      w *= FADE;
+    if (hours_ < FIRST_HOURS)
+      hours_++;
+    return hours_ >= FIRST_HOURS;
+  }
+
+  /// Move both points a little towards the light seen; one not set yet (0) goes there at once.
+  void step(float &dark, float &bright) const {
+    const float seen_dark = level_at_(0.05f);
+    const float seen_bright = std::min(HIGHEST, std::max(level_at_(0.90f), seen_dark * MIN_RATIO));
+    dark = towards_(dark, seen_dark);
+    bright = towards_(bright, seen_bright);
+  }
+
+  int hours() const { return hours_; }
+
+ protected:
+  static float width_() { return std::log(HIGHEST / LOWEST) / BINS; }
+  static float towards_(float from, float to) { return from > 0 ? from * std::pow(to / from, STEP) : to; }
+  float level_at_(float share) const {
+    float total = 0;
+    for (float w : weight_)
+      total += w;
+    float left = total * share;
+    for (int i = 0; i < BINS; i++) {
+      if (weight_[i] > 0 && left <= weight_[i])
+        return LOWEST * std::exp((i + left / weight_[i]) * width_());
+      left -= weight_[i];
+    }
+    return HIGHEST;
+  }
+
+  float weight_[BINS]{};
+  int samples_{0}, hours_{0};
+};
+
 }  // namespace ledclock

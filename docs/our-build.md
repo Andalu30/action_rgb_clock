@@ -75,3 +75,8 @@ All of these were chasing the missing ground without knowing it.
 **2026-12-29**
 
 - Opened again for the parts the conversion left behind. Buzzer first: traced to R9 → Q3 → R5, wired to GPIO7, and it worked first time. A first test tune sounded wrong and looked like an active buzzer; a recording showed a passive one that mostly plays overtones near 4 kHz. A sweep put its loudest pitch around 4.15 kHz ([10](10-buzzer.md)).
+- Then the light sensor: wired to GPIO3 at R3 (1 MΩ). It never read dark, not even covered, until the flux around the new joint was cleaned off: the residue leaked about 2 µA. After that a dark room and a lit one read about 30 times apart. The LEDs still shine into it, so auto brightness is built but off until it is shielded and tested in daylight ([11](11-light-sensor.md)).
+
+**2026-12-30**
+
+- Foam between the smoked front and the PCB, around the light sensor: no LED light left to measure, and it still sees daylight (2.6 in the room, 23 at the window). Auto brightness now runs, with its levels set by hand; it stays at full brightness until the levels are set or learned ([11](11-light-sensor.md)).

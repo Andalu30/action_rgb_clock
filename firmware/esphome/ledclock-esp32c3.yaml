@@ -23,6 +23,8 @@ substitutions:
   pin_a: GPIO10     # -> R6 pad, LED side (chain A)
   pin_b: GPIO5      # -> R2 pad, LED side (chain B)
   pin_buzzer: GPIO7 # -> R9, the end away from Q3 (docs/10-buzzer.md)
+  pin_light: GPIO3  # -> R3, the end at the light sensor (auto brightness)
+  pin_light_num: GPIO_NUM_3   # the same pin, for ESP-IDF's pull-down calls
   buzzer_hz: "4150.0f"   # where our buzzer is loudest
   # Our unit only (docs/our-build.md): the temperature hundreds "1" (5B, 5C =
   # R11 #0/#1) is removed, so chain B is 2 LEDs short. Intact board: "0" and "45".
@@ -113,6 +115,194 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
     web_server: {sorting_group_id: grp_countdown, sorting_weight: 6}
+  # Dims Live with the room, between "Auto brightness minimum" (at the dark level) and the
+  # Display brightness (at the bright level). Full brightness until both levels are known: set by
+  # hand (used at once) or learned (after a day).
+  - platform: template
+    id: sw_auto_bright
+    name: Auto brightness
+    icon: mdi:brightness-auto
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_OFF
+    web_server: {sorting_group_id: grp_display, sorting_weight: 20}
+  # Moves the two calibration points slowly after the light of the last days (ledclock::LightLearner).
+  - platform: template
+    id: sw_auto_learn
+    name: Auto brightness learns
+    icon: mdi:school
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: grp_display, sorting_weight: 20.5}
+
+number:
+  - platform: template
+    id: n_auto_min
+    name: Auto brightness minimum
+    icon: mdi:brightness-4
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    unit_of_measurement: "%"     # of the Display brightness
+    mode: box
+    min_value: 1
+    max_value: 100
+    step: 1
+    initial_value: 15
+    web_server: {sorting_group_id: grp_display, sorting_weight: 21}
+  # Calibration, in the units of "Light level"; the two buttons below fill them in. 0 = not set yet.
+  - platform: template
+    id: n_light_dark
+    name: Auto brightness dark level
+    icon: mdi:weather-night
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    mode: box
+    min_value: 0
+    max_value: 60
+    step: 0.001
+    initial_value: 0
+    web_server: {sorting_group_id: grp_display, sorting_weight: 22}
+  - platform: template
+    id: n_light_bright
+    name: Auto brightness bright level
+    icon: mdi:white-balance-sunny
+    entity_category: config
+    optimistic: true
+    restore_value: true
+    mode: box
+    min_value: 0
+    max_value: 60
+    step: 0.001
+    initial_value: 0
+    web_server: {sorting_group_id: grp_display, sorting_weight: 23}
+
+sensor:
+  # The light on the sensor, both ranges joined: volts across R3 (1 MOhm), so about µA.
+  - platform: template
+    id: s_light
+    name: Light level
+    icon: mdi:brightness-5
+    accuracy_decimals: 3
+    web_server: {sorting_group_id: grp_display, sorting_weight: 26}
+  - platform: template
+    id: s_auto_level
+    name: Auto brightness now
+    icon: mdi:brightness-percent
+    unit_of_measurement: "%"
+    accuracy_decimals: 0
+    web_server: {sorting_group_id: grp_display, sorting_weight: 27}
+  # Debugging: the light sensor's raw voltage, in two ranges (read by the interval below).
+  - platform: adc
+    id: adc_light
+    internal: true
+    pin: ${pin_light}
+    attenuation: 12db
+    update_interval: never
+  - platform: template
+    id: s_light_voltage
+    name: Light sensor voltage
+    unit_of_measurement: V
+    accuracy_decimals: 3
+    entity_category: diagnostic
+    web_server: {sorting_group_id: grp_diag, sorting_weight: 20}
+  - platform: template
+    id: s_light_voltage_bright
+    name: Light sensor voltage (bright range)
+    unit_of_measurement: V
+    accuracy_decimals: 3
+    entity_category: diagnostic
+    web_server: {sorting_group_id: grp_diag, sorting_weight: 21}
+
+text_sensor:
+  - platform: template
+    id: ts_auto_status
+    name: Auto brightness status
+    icon: mdi:information-outline
+    update_interval: never
+    web_server: {sorting_group_id: grp_display, sorting_weight: 28}
+
+interval:
+  # One second per range, in turn: R3 alone (1 MOhm: dim light), then with the C3's own
+  # pull-down (~45 kOhm, not precise) in parallel. The first 250 ms settle; the rest is averaged.
+  - interval: 50ms
+    then:
+      - lambda: |-
+          static int tick = 0;
+          static bool bright = false;
+          static float sum = 0, dim_v = NAN, smooth = NAN, target = 1.0f;
+          float &level = id(g_auto_level);
+          // Glide to the target (~1 s), so a change of light never shows as a jump
+          level += (target - level) * 0.05f;
+          if (fabsf(target - level) < 0.002f)
+            level = target;
+
+          if (tick >= 5)
+            sum += id(adc_light).sample();
+          if (++tick < 20)
+            return;
+          const float v = sum / 15;
+          tick = 0;
+          sum = 0;
+          if (!bright) {
+            dim_v = v;
+            id(s_light_voltage).publish_state(v);
+            bright = true;
+            gpio_pulldown_en(${pin_light_num});
+            return;
+          }
+          id(s_light_voltage_bright).publish_state(v);
+          bright = false;
+          gpio_pulldown_dis(${pin_light_num});
+
+          // Every 2 s: one light level from both. The bright range reads about 1/20 of the dim one.
+          const float light = dim_v < 2.6f ? dim_v : std::max(2.6f, v * 20.0f);
+          id(s_light).publish_state(light);
+          // Learning: once an hour, after a first full day (since the last restart)
+          static ledclock::LightLearner learner;
+          if (learner.add(light) && id(sw_auto_learn).state) {
+            const float was_dark = id(n_light_dark).state, was_bright = id(n_light_bright).state;
+            float d = was_dark, b = was_bright;
+            learner.step(d, b);
+            // Small moves aren't worth a write to flash
+            if (fabsf(d / was_dark - 1.0f) > 0.02f)
+              id(n_light_dark).make_call().set_value(d).perform();
+            if (fabsf(b / was_bright - 1.0f) > 0.02f)
+              id(n_light_bright).make_call().set_value(b).perform();
+            ESP_LOGI("light", "Learned: dark %.3f, bright %.3f", d, b);
+          }
+          // 0 at the dark level, 1 at the bright one, by ratio (as eyes see it)
+          const float dark = id(n_light_dark).state, full = id(n_light_bright).state;
+          const bool known = dark > 0 && full > dark * 1.2f;
+          float t = 1.0f;   // not known yet: full brightness
+          if (known)
+            t = clamp(logf(std::max(light, 0.001f) / dark) / logf(full / dark), 0.0f, 1.0f);
+          const bool first = std::isnan(smooth);
+          smooth = first ? t : smooth + (t - smooth) * 0.3f;   // ~6 s: ignore passing shadows
+          if (!id(sw_auto_bright).state) {
+            target = 1.0f;
+          } else {
+            const float least = id(n_auto_min).state / 100.0f;
+            const float want = least + (1.0f - least) * smooth;
+            // Small changes don't count, or it would hunt; the two ends always do
+            if (fabsf(want - target) > 0.04f || smooth > 0.98f || smooth < 0.02f)
+              target = want;
+          }
+          if (first)
+            level = target;
+          id(s_auto_level).publish_state(target * 100.0f);
+          std::string status = "On";
+          if (!id(sw_auto_bright).state)
+            status = "Off";
+          else if (!known && !id(sw_auto_learn).state)
+            status = "Waiting: set the dark and bright levels";
+          else if (!known)
+            status = "Learning: " + std::to_string(learner.hours()) + " of " +
+                     std::to_string(ledclock::LightLearner::FIRST_HOURS) + " h";
+          if (id(ts_auto_status).state != status)
+            id(ts_auto_status).publish_state(status);
 
 button:
   - platform: template
@@ -122,6 +312,25 @@ button:
     on_press:
       - script.execute: buzzer_test
     web_server: {sorting_group_id: grp_test, sorting_weight: 7}
+  # Calibration: store the light level now. Best with the Display off, so its own light doesn't count.
+  - platform: template
+    name: Set dark level
+    icon: mdi:weather-night
+    entity_category: config
+    on_press:
+      - lambda: |-
+          if (id(s_light).has_state())
+            id(n_light_dark).make_call().set_value(std::max(0.005f, id(s_light).state)).perform();
+    web_server: {sorting_group_id: grp_display, sorting_weight: 24}
+  - platform: template
+    name: Set bright level
+    icon: mdi:white-balance-sunny
+    entity_category: config
+    on_press:
+      - lambda: |-
+          if (id(s_light).has_state())
+            id(n_light_bright).make_call().set_value(clamp(id(s_light).state, 0.005f, 60.0f)).perform();
+    web_server: {sorting_group_id: grp_display, sorting_weight: 25}
 
 light:
   # The LED chains: ESPHome's own drivers. Internal, on but black (no boot flash);

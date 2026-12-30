@@ -51,6 +51,7 @@ Don't try to squeeze 4 chains out of a C3 in software (bit-banging, switching RM
    - **Finding DOUT:** a WS2812B has 4 pads: 5 V, GND, DIN, DOUT, with DOUT diagonally opposite DIN. One pad beeps to GND, one to 5 V, and DIN beeps to the previous LED (Tue for Mon). The fourth is DOUT.
    - **Soldering the small pads:** thin wire (30 AWG wire-wrap or enamelled), flux, tin pad and wire first, one quick touch. Tape or glue the wire down so it never pulls on the pad. Too much heat can short an LED's input to ground or kill the LED.
    - **Optional, the buzzer:** ESP GPIO7 → R9, the end away from Q3 ([10](10-buzzer.md)).
+   - **Optional, the light sensor:** ESP32-C3 GPIO3 → R3, the end at the sensor; clean the flux off afterwards ([11](11-light-sensor.md)).
 5. **Check before power:** each jumper beeps end to end; no beep between neighbouring LED pads; 5 V and GND not shorted.
 6. **Flash** the [firmware](../firmware/esphome/README.md) (`ledclock-esp32c3.yaml`). For a first check, set **Mode** to *Test* (pattern *Alive check*): all four rows should count the same seconds. Then raise the brightness step by step.
 
@@ -91,7 +92,7 @@ Firmware: four `neopixelbus` lights in the board file instead of `strip_a`/`stri
 - Start the strips **on but black** (`initial_state`), or they flash full white at boot.
 - **Feed the LEDs from DMA, or give the RMT driver a big buffer.** A late RMT refill interrupt corrupts the rest of the frame (mostly green). On a C3: one chain on `i2s_clockless_led_strip` (DMA), the other on RMT with `rmt_symbols: 96`, and `CONFIG_RMT_TX_ISR_CACHE_SAFE` so refills go on during flash writes. Details and tests: [08](08-led-flicker.md).
 - **Send only what changed.** Re-sending unchanged frames gives the LEDs more chances to glitch: on this clock, sending each chain only when its picture changes (plus a full refresh every 10 s) visibly reduces flicker. The chains are separate wires, so each can follow its own rule (fast for a milliseconds row, calm for the big digits). Re-sending every frame instead heals a glitch within one frame.
-- **ESP32-C3 pins:** keep data off strapping pins 2/8/9 and GPIO21; GPIO0–4 are the only ADC pins with Wi-Fi on (keep them for the NTC and light sensor).
+- **ESP32-C3 pins:** keep data off strapping pins 2/8/9 and GPIO21; GPIO0–4 are the only ADC pins with Wi-Fi on (GPIO3 reads the light sensor; keep one for the NTC).
 - **ESP8266 pins:** only GPIO3 (DMA) and GPIO2 (UART1) send LED data in hardware; anything else is bit-banged.
 - **OTA rollback (ESP32-C3):** after an update over Wi-Fi, leave it powered ~1 minute, or it rolls back.
 - **3.3 V data** is below the WS2812 spec (VIH = 0.7 × 5 V = 3.5 V). With short wires and a sound ground it works, as it did for ThinkPadNL. If a build glitches at high brightness anyway, a 74AHCT125 powered from 5 V on the data lines is the proper fix.

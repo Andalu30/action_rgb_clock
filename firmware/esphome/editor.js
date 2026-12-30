@@ -39,6 +39,12 @@ const ID = {
   msgShow: 'button/Show message', msgClear: 'button/Clear messages',
   cdArea: 'select/Countdown shows on',
   cdBeep: 'switch/Countdown beep', buzzerTest: 'button/Buzzer test', // boards with the buzzer wired
+  // Boards with the light sensor wired
+  autoOn: 'switch/Auto brightness', autoLearn: 'switch/Auto brightness learns', autoMin: 'number/Auto brightness minimum',
+  autoDark: 'number/Auto brightness dark level', autoBright: 'number/Auto brightness bright level',
+  setDark: 'button/Set dark level', setBright: 'button/Set bright level',
+  lightLevel: 'sensor/Light level', autoNow: 'sensor/Auto brightness now',
+  autoStatus: 'text_sensor/Auto brightness status',
   tz: 'select/Timezone', tzMsg: 'number/Timezone name for', h12: 'switch/12-hour clock',
   leadingZero: 'switch/Leading zero', unit: 'select/Temperature unit', mode: 'select/Mode',
   refresh: 'select/Refresh',
@@ -549,6 +555,23 @@ function sleepInfo() {
   return p;
 }
 
+function autoBrightnessInfo() {
+  const p = h('p', { class: 'note' });
+  views.push(() => {
+    const level = Number(val(ID.lightLevel)), share = Number(val(ID.autoNow));
+    const known = (id, v) => cache.has(id) && val(id) !== null && Number.isFinite(v);
+    const seen = known(ID.lightLevel, level) ? `Light level now: ${level.toFixed(3)}.` : 'No light level yet.';
+    const status = st(ID.autoStatus) || '';
+    const used = !on(ID.autoOn) ? ''
+      : status.startsWith('Learning') ? ` ${status}, at full brightness until then.`
+        : status.startsWith('Waiting') ? ' At full brightness until both levels are set, or learned.'
+          : known(ID.autoNow, share) ? ` Showing ${Math.round(share)} % of the Display brightness.` : '';
+    const lit = st(ID.display) === 'ON' ? ' The Display is on, so its own light counts too: turn it off before setting a level.' : '';
+    p.textContent = seen + used + lit;
+  });
+  return p;
+}
+
 function build() {
   const svg = el('svg', { viewBox: '0 0 600 200', class: 'face', role: 'img', 'aria-label': 'What the clock shows now' });
   face = new Face(svg, pick);
@@ -638,6 +661,16 @@ function build() {
           h('button', { onclick: () => post(ID.sleepNow, 'press'), title: 'Until the window next starts or ends' }, 'Sleep now'),
           h('button', { onclick: () => post(ID.wakeNow, 'press'), title: 'Until the window next starts or ends' }, 'Wake now')),
         sleepInfo()),
+      onlyWith(ID.autoOn, card('Auto brightness', 'follows the light in the room; clock-wide, not in presets',
+        h('div', { class: 'grid' },
+          switchCtl(ID.autoOn, 'Auto brightness'), numberCtl(ID.autoMin, 'In the dark'),
+          numberCtl(ID.autoDark, 'Dark level'), numberCtl(ID.autoBright, 'Bright level'),
+          switchCtl(ID.autoLearn, 'Learn both levels from the last days')),
+        h('div', { class: 'actions' },
+          h('button', { onclick: () => post(ID.setDark, 'press'), title: 'Store the light level now as the dark level' }, 'Set dark level'),
+          h('button', { onclick: () => post(ID.setBright, 'press'), title: 'Store the light level now as the bright level' }, 'Set bright level')),
+        autoBrightnessInfo(),
+        h('p', { class: 'note' }, 'At the bright level the clock shows the full Display brightness; at the dark level, the share under In the dark. Levels you set work at once (0 = not set). Learning first watches the light for 24 hours after a restart, then moves both levels slowly, also ones you set.'))),
       card('Schedule', 'every day, loads a preset at a time', ...scheduleRows()),
       card('Clock', 'clock-wide, not in presets',
         h('div', { class: 'grid' },

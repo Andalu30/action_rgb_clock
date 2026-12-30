@@ -62,7 +62,7 @@ Clean: [photos/pcb-front.jpg](photos/pcb-front.jpg)
 ![IR + CDS close-up](photos/ir-cds-closeup.jpg)
 
 - **IR receiver:** 3-pin through-hole module, legs bent so it lies flat; `J1 / IR` link next to it.
-- **`+/CDS`: populated.** A tiny clear SMD **ambient light sensor** between R4 (empty) and R3. It sits behind the same clear window as the IR receiver. **We have auto-brightness hardware.**
+- **`+/CDS`: populated.** A tiny clear SMD **ambient light sensor** between R4 (empty) and R3 (1 MΩ to GND). It sits behind the same clear window as the IR receiver. Its `+` pad is on a 3.3 V line, shared with R13 and the IR receiver's right leg: [11](../docs/11-light-sensor.md).
 - Around it: R7 (513 = 51 kΩ), R8, C5, **Q1** (SOT-23), C6, R13 (104 = 100 kΩ). **R9** (512 = 5.1 kΩ), **Q3** (SOT-23, NPN) and **R5** (200 = 20 Ω) drive the buzzer: [10](../docs/10-buzzer.md).
 
 ### MCU (#3)
@@ -123,13 +123,13 @@ The order was first published by [ThinkPadNL][prior] ([02](../docs/02-prior-art.
 |---|---|---|---|---|
 | LEDs (4 chains) | ✅ | WS2812-compatible 5050 | via R6/R1/R2/R11 | done: 2 data lines. C3: R6 + R1 (jumper) on `i2s_clockless_led_strip`, R2 + R11 (jumper) on `esp32_rmt_led_strip` ([08](../docs/08-led-flicker.md)). ESP8266: `neopixelbus` (DMA, UART1) |
 | Temperature | ✅ | NTC `RT` | ? (ADC) | `adc` + `resistance` + `ntc` (need the divider resistor value) |
-| Light sensor | ✅ | `CDS` SMD sensor | ? (ADC) | `adc` → auto-brightness |
+| Light sensor | ✅ | `CDS` SMD sensor, with R3 (1 MΩ) to GND | not traced | on the C3: GPIO3 → R3, `adc`, auto brightness ([11](../docs/11-light-sensor.md)) |
 | IR receiver | ✅ | 3-pin module | ? | `remote_receiver`; the original remote keeps working |
 | Buttons ×4 | ✅ | tact switches | ? | `binary_sensor` |
 | Buzzer | ✅ | passive magnetic buzzer, via R9 → Q3 (NPN) → R5 | not found (no continuity from R9) | done on the C3: GPIO7 → R9, `ledc` + `rtttl` ([10](../docs/10-buzzer.md)) |
 | RTC | ✅ | Y1 32.768 kHz on MCU | IOB0/IOB1? | not needed (NTP) |
 | Battery | ✅ | 2× AAA | via D2? | out of scope |
 
-**Next:** trace each peripheral to its MCU pin with a multimeter (continuity), using the pinout in [03](../docs/03-mcu-m9f6820.md). Note which pins are ADC-capable. Then measure the NTC (resistance at room temp) and its pull-up resistor.
+**Next:** the NTC, the IR receiver and the buttons. The buzzer and the light sensor were wired at their own parts, without tracing the MCU pins; try the same. Check the voltage before connecting anything to the ESP (3.3 V at most), and measure the NTC (resistance at room temperature) and its divider resistor.
 
 [prior]: https://github.com/ThinkPadNL/ActionLEDClock
