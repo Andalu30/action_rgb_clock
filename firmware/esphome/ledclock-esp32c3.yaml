@@ -45,6 +45,10 @@ esp32:
       CONFIG_LWIP_SNTP_MAX_SERVERS: "3"
       # Keep the RMT refill interrupt running while flash is written (NVS saves, OTA).
       CONFIG_RMT_TX_ISR_CACHE_SAFE: y
+      # The IR receiver shares that interrupt, so it must be the same kind, or it fails to start
+      # ("out of RMT symbol memory"). It restarts reception from the interrupt: that in RAM too.
+      CONFIG_RMT_RX_ISR_CACHE_SAFE: y
+      CONFIG_RMT_RECV_FUNC_IN_IRAM: y
 
 logger:
   hardware_uart: USB_SERIAL_JTAG
