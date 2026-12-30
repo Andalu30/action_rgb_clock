@@ -25,6 +25,7 @@ substitutions:
   pin_buzzer: GPIO7 # -> R9, the end away from Q3 (docs/10-buzzer.md)
   pin_light: GPIO3  # -> R3, the end at the light sensor (auto brightness)
   pin_light_num: GPIO_NUM_3   # the same pin, for ESP-IDF's pull-down calls
+  pin_ir: GPIO4     # -> the IR receiver's output (debugging: not wired yet)
   buzzer_hz: "4150.0f"   # where our buzzer is loudest
   # Our unit only (docs/our-build.md): the temperature hundreds "1" (5B, 5C =
   # R11 #0/#1) is removed, so chain B is 2 LEDs short. Intact board: "0" and "45".
@@ -58,6 +59,17 @@ rtttl:
   id: buzzer_tune
   output: buzzer
   gain: 50%
+
+# The clock's own IR receiver. Debugging: every code it understands goes to the log.
+# RMT blocks 2-3, the C3's receive half; chain B's LEDs use blocks 0-1.
+remote_receiver:
+  id: ir
+  pin: {number: "${pin_ir}", inverted: true, mode: {input: true, pullup: true}}
+  rmt_symbols: 96
+  tolerance: 25%
+  filter: 50us
+  idle: 10ms
+  dump: all
 
 api:
   actions:
