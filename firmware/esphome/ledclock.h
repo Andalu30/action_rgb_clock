@@ -2784,30 +2784,77 @@ inline int64_t uptime_us() { return (int64_t) micros64(); }
 #endif
 }  // namespace sntp_api
 
-/// Use `custom` as the first NTP server (the other configured servers stay as fallbacks);
-/// empty = back to the configured first server. Restarts SNTP, so it syncs right away.
-/// lwIP keeps only a pointer to the name, so it lives in a static buffer.
-inline const char *apply_ntp_server(const std::string &custom) {
-  static char buf[64];
-  static const char *configured = nullptr;
-  if (configured == nullptr)
-    configured = sntp_api::server_name(0);  // ESPHome's own (a string literal)
-  const char *name = configured;
-  if (!custom.empty()) {
-    snprintf(buf, sizeof(buf), "%s", custom.c_str());
-    name = buf;
+/// Which server SNTP asks first. lwIP moves on to the next server when one doesn't answer and then
+/// stays there while it does: stop() and init() don't go back to the first, and the position isn't
+/// readable. At boot SNTP starts before Wi-Fi, so it has usually moved on already, and a server set
+/// only in slot 0 is never asked. The server that answered the last poll shows the position, so
+/// the preferred server goes in that slot, and the others, as fallbacks, in the slots after it.
+class NtpServers {
+ public:
+  /// Prefer `custom` ("" = the first configured server) and ask it now.
+  const char *apply(const std::string &custom) {
+    this->capture_();
+    const int slot = answered();  // before stop(), which clears it
+    if (sntp_api::enabled())
+      sntp_api::stop();
+    snprintf(this->custom_, sizeof(this->custom_), "%s", custom.c_str());
+    this->arrange_(slot < 0 ? 0 : slot);
+    this->ask_again_ = !custom.empty();
+    sntp_api::init();
+    return this->preferred_();
   }
-  if (sntp_api::enabled())
-    sntp_api::stop();
-  sntp_api::set_server_name(0, name);
-  sntp_api::init();
-  return name;
+  /// After every sync (and after ntp_source(), which reads the names this moves): the next poll
+  /// starts at the preferred server. If a fallback answered the first sync since apply(), ask the
+  /// preferred one now, once: the position wasn't known until this sync.
+  void on_sync() {
+    this->capture_();
+    const int slot = answered();
+    if (slot < 0)
+      return;
+    const bool fallback = sntp_api::server_name(slot) != this->preferred_();
+    this->arrange_(slot);
+    if (fallback && this->ask_again_) {
+      sntp_api::stop();
+      sntp_api::init();
+    }
+    this->ask_again_ = false;
+  }
+  /// The slot that answered the last poll, -1 if none. A failed DNS lookup clears the address but
+  /// not the reachability, hence both.
+  static int answered() {
+    for (int i = 0; i < SNTP_MAX_SERVERS; i++)
+      if (sntp_api::server_name(i) != nullptr && (sntp_api::reachability(i) & 1) &&
+          !ip_addr_isany(sntp_api::server(i)))
+        return i;
+    return -1;
+  }
+
+ protected:
+  void capture_() {  // ESPHome's own servers (string literals), before the first change
+    if (this->configured_[0] == nullptr)
+      for (int i = 0; i < SNTP_MAX_SERVERS; i++)
+        this->configured_[i] = sntp_api::server_name(i);
+  }
+  const char *preferred_() const { return this->custom_[0] != '\0' ? this->custom_ : this->configured_[0]; }
+  void arrange_(int first) {
+    for (int i = 0; i < SNTP_MAX_SERVERS; i++) {
+      const char *name = i == 0 ? this->preferred_() : this->configured_[i];
+      sntp_api::set_server_name((first + i) % SNTP_MAX_SERVERS, name != nullptr ? name : this->preferred_());
+    }
+  }
+  const char *configured_[SNTP_MAX_SERVERS]{};
+  char custom_[NTP_LEN + 1]{};  // lwIP keeps only a pointer to the name
+  bool ask_again_{false};
+};
+inline NtpServers &ntp_servers() {
+  static NtpServers n;
+  return n;
 }
 
 // =============================================================== time sync
 //
 // ESPHome's sntp syncs on its own every update_interval (15 min) and at "Sync time now"
-// (apply_ntp_server() restarts SNTP); both end in on_time_sync. Only a manual sync shows on
+// (NtpServers::apply() restarts SNTP); both end in on_time_sync. Only a manual sync shows on
 // the face. Neither ESP-IDF nor the ESP8266 core says how far a sync moved the clock, so it is
 // measured: between syncs the system time is the uptime timer (esp_timer / micros64) plus a fixed
 // offset (both step it, never slew it here), so the offset's change at a sync is the correction. The drift is averaged since the
@@ -2880,15 +2927,12 @@ inline SyncWatch &sync_watch() {
 
 /// The server that answered the last poll: "name (address)", "" if none has yet.
 inline std::string ntp_source() {
-  for (uint8_t i = 0; i < SNTP_MAX_SERVERS; i++) {
-    const char *name = sntp_api::server_name(i);
-    if (name == nullptr || !(sntp_api::reachability(i) & 1))
-      continue;
-    char ip[IPADDR_STRLEN_MAX];
-    ipaddr_ntoa_r(sntp_api::server(i), ip, sizeof(ip));
-    return std::string(name) + " (" + ip + ")";
-  }
-  return "";
+  const int slot = NtpServers::answered();
+  if (slot < 0)
+    return "";
+  char ip[IPADDR_STRLEN_MAX];
+  ipaddr_ntoa_r(sntp_api::server(slot), ip, sizeof(ip));
+  return std::string(sntp_api::server_name(slot)) + " (" + ip + ")";
 }
 
 // =============================================================== test patterns
