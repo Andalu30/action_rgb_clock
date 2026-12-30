@@ -28,6 +28,7 @@ Same clock, same screen (Live, a static preset, **Refresh = Smooth**: both chain
 - **Run 3 settles it:** with chain A on I2S + DMA (no refill interrupt per LED) and chain B on twice the RMT buffer, the same load gave no visible flicker at all.
 - The flood itself resets the clock whatever the LED driver (runs 1–3): that is the web server, not the LEDs ([below](#side-finding-a-flood-of-web-requests-resets-the-clock)). Reset counts per run are too few to rank the firmwares by.
 - In normal use (run 3b) the fix is clean but for one single glitch on one icon in five minutes. If that comes back often, chain B is next: more RMT symbols (144 still leaves block 3 for an IR receiver at 48), or chain B on I2S and chain A on RMT.
+- **2026-12-30:** green flashes were seen again on the rows (chain B, Refresh on *Smooth*), so chain B now has 144 symbols: 100 µs per refill. None seen since, over a short time only. The IR receiver has the last block, and needed its interrupt made cache-safe too ([12](12-remote.md#sharing-the-rmt-with-the-leds)).
 
 ### Side finding: a flood of web requests resets the clock
 
@@ -165,7 +166,7 @@ light:
     ...
   - platform: esp32_rmt_led_strip       # chain B, 43/45 LEDs: the only RMT TX channel
     id: strip_b
-    rmt_symbols: 96                     # blocks 0-1: 67 µs per refill
+    rmt_symbols: 96                     # blocks 0-1: 67 µs per refill (144 since 2026-12-30)
     ...
 ```
 

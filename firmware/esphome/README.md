@@ -113,7 +113,8 @@ Everything else (editor and live preview, time-sync diagnostics, presets, effect
   Until the time is synced, the big digits show `--:--`, the date row shows `ntp` and the top right shows a **spinner** (a short snake running round its two digits), whatever they're set to (so it shows on every preset, Minimal included). The spinner is sent at full speed even with Refresh *Calm*, until the time arrives. **Spinner while syncing** off: the top right shows what it's set to (`--` for clock values).
 - **Countdown:** set **Countdown minutes/seconds**, then **Countdown start** (also resumes), **Countdown pause**, **Countdown reset**.
   - While it runs, is paused, or for a minute after 0, it **takes over its area** (**Countdown shows on**: big digits, top right or bottom right) whatever the preset shows; the rest of the screen stays. **Reset** (or that minute passing) gives the area back. A preset whose big digits show the countdown (the built-in *Countdown*) keeps showing `00:00` after the minute.
-  - Big digits: MM:SS under an hour, H:MM from an hour (colon blinking). Bottom right: M:SS up to 19:59, then minutes. Top right: seconds up to 199, then minutes. Paused: blinks slowly. At 0: zeros blink for a minute, and Home Assistant gets the event `esphome.ledclock_countdown_done`. On the C3 the buzzer beeps too, unless **Countdown beep** is off ([docs/10](../../docs/10-buzzer.md)).
+  - Big digits: MM:SS under an hour, H:MM from an hour (colon blinking), with the seconds top right. Bottom right: M:SS up to 19:59, then minutes. Top right: seconds up to 199, then minutes. Paused: blinks slowly. At 0: zeros blink for a minute, and Home Assistant gets the event `esphome.ledclock_countdown_done`. On the C3 the buzzer beeps too, unless **Countdown beep** is off ([docs/10](../../docs/10-buzzer.md)).
+  - **With the clock's remote** (C3 only): **Count** opens it on any screen, to set hours, minutes and seconds ([docs/12](../../docs/12-remote.md#setting-a-countdown)).
 - **Test:** separate test patterns, for hardware checks:
   - **Alive check:** every row counts the same uptime seconds (date row adds tenths, a weekday LED steps along). A row that stops or disagrees is hung.
   - **Colour cycle:** every LED, white → red → green → blue each second: load test and colour order.
@@ -134,7 +135,7 @@ The clock syncs with NTP on its own every 15 minutes (ESPHome's `sntp`, three se
 
 - A **live preview**: what every LED shows right now (colours, effects, animations, messages). The editor asks the clock for it twice a second (`GET /face`), and only while it is on screen: not on the stock page, not in a background tab, not with **● Live** off (remembered per browser; the last picture stays, dimmed). The clock builds it only while asked and sends it only to that browser, never to Home Assistant, so with no editor open there is no extra Wi-Fi traffic. Click an area to jump to its setting; with **✎ Draw segments**, click segments and icons to light them on top (drawn segments, saved in the preset).
 - **Presets** as buttons (click = load), with Save, Save as…, Rename…, Delete, the two *save with it* switches and Restore built-in presets. It checks names before sending them (too long, reserved), asks before saving over a different preset, and only presses Save once the clock has taken the name.
-- Every setting a preset holds (Layout, Behaviour, Colours and colour per area), **Messages** (send one to any area), the [schedule](#schedule), and the clock-wide settings. What only one board has (the C3's buzzer and light sensor) shows only there.
+- Every setting a preset holds (Layout, Behaviour, Colours and colour per area), **Messages** (send one to any area), the [schedule](#schedule), and the clock-wide settings. What only one board has (the C3's buzzer, light sensor and remote) shows only there.
 
 Settings go through the entities' REST API and event stream, the same as the stock UI and Home Assistant, so all three always agree and anything changed in one shows in the others. Changes apply to the clock at once; a preset only changes when you save it. Works on a phone too.
 
@@ -225,13 +226,13 @@ Settings are saved and survive reboots, except Mode and the test controls.
 | Countdown | Countdown minutes · Countdown seconds · Countdown start · Countdown pause · Countdown reset · Countdown shows on · Countdown beep (C3 only) · Countdown state (idle / running / paused / done) |
 | Messages | Message · Message area · Message for · Message style · Show message · Clear messages |
 | Layout | Big digits · Date row · Milliseconds (real / simulated) · Small row · Weekday LEDs · Colon (blink/on/off) · DST icon (off / daylight saving / time synced) · PM icon · °C and °F icons · M and D icons (auto / on / off / blink) · Drawn segments · Alarm 1 icon · Alarm 2 icon |
-| Behaviour | Animation (off / fade / roll) · Animation time · Alternate big digits / date row / small row · Alternate every · Alternate for · On the hour (nothing / flash / rainbow) |
+| Behaviour | Animation (off / fade / roll) · Animation time · Alternate big digits / date row / small row · Alternate every · Alternate for · On the hour (nothing / flash / rainbow) · C3 only: Remote control, Remote beep, Remote button ([docs/12](../../docs/12-remote.md)) |
 | Colours and effects | **Effect** (below) · Effect speed · **Accent colour** light · **Accent colour 2** light · Big digits / Top right / Bottom right / Drawn segments / Icons colour (Display + effect, Accent, Display without effect, Accent 2) · **Area colour in alternate view** (on: an area keeps its colour while it shows its alternate view; off: the Display colour + effect meanwhile) · Icons in digit colour |
 | Sleep | Sleep schedule · Sleep at · Wake at · While asleep · Brightness while asleep · Sleep now · Wake now · Asleep |
 | Schedule | Schedule 1–8 at · Schedule 1–8 preset (*Off* = empty) |
 | Clock | Timezone (11 presets; the date row can show its 3-letter name; set the DST icon to *Daylight saving* to see summer time) · **Timezone name for** (seconds the name shows on change, 0 = off; default 3) · 12-hour clock (PM icon) · Leading zero · Temperature unit °C/°F · **NTP server** (replaces the first server; the configured ones stay as fallbacks; empty = default) · Spinner while syncing · Sync time now · Manual sync shows · Sync display for · Last time sync · Time source · Time correction · Clock drift ([time sync](#time-sync)) |
 | Test | Test pattern · Find LED chain / index / next / prev / lit · Buzzer test (C3 only) |
-| Diagnostics | Uptime · Wi-Fi signal · Reset reason · IP address · Shown temperature · Restart · ESP8266 only: Free heap · Largest free block · Loop time |
+| Diagnostics | Uptime · Wi-Fi signal · Reset reason · IP address · Shown temperature · Restart · C3 only: Light sensor test and its two voltages · ESP8266 only: Free heap · Largest free block · Loop time |
 
 **Effects** use each LED's position on the face (measured from the board): Solid · Rainbow (all one colour, cycling) · Rainbow wave (left to right) · Gradient (Display → Accent, left to right) · Breathe · Twinkle (Accent sparkles) · Rainbow (vertical) · Rainbow (diagonal) · Rainbow (radial, from the centre) · Rainbow per digit · Plasma · Fire (hotter at the bottom, flickering) · Scanner (a bright band sweeping across) · Gradient (vertical, Display → Accent top to bottom). Areas (and icons) set to *Accent colour* or *Display colour* don't take the effect.
 
@@ -253,6 +254,8 @@ Home Assistant names them after the node name, with `_` for `-`: `esphome.ledclo
 | `esphome.ledclock_set_temperature` (`celsius`) | Temperature for the temperature fields. Shown as `--` if none arrived in 30 min |
 | `esphome.ledclock_start_countdown` (`seconds`) | Start a countdown and show it; event `esphome.ledclock_countdown_done` at 0 |
 | `esphome.ledclock_play_tune` (`tune`) | C3 only: play an RTTTL tune on the buzzer; expect distortion ([docs/10](../../docs/10-buzzer.md)) |
+
+On the C3, each button of the clock's remote also sends `esphome.ledclock_remote` ([docs/12](../../docs/12-remote.md#settings-and-home-assistant)).
 
 Example automation feeding an outdoor sensor:
 
@@ -339,7 +342,7 @@ The steps:
 
 ## How it works
 
-- **LED chains:** joined in pairs by one jumper each, so two hardware LED outputs drive all 4, with no LED driver code of ours: chain A = R6 → Mon DOUT jumper → R1 (68 LEDs; C3 GPIO10, ESP8266 GPIO3); chain B = R2 → 8B DOUT jumper → R11 (45 LEDs, 43 on our unit; C3 GPIO5, ESP8266 GPIO2). C3: chain A on `i2s_clockless_led_strip` (I2S + DMA), chain B on `esp32_rmt_led_strip` (`rmt_symbols: 96`); both on RMT with small buffers flickered under Wi-Fi load ([docs/08](../../docs/08-led-flicker.md)). ESP8266: `neopixelbus` (DMA, UART1). The engine only sees two ESPHome addressable lights, `strip_a` and `strip_b`, from the board file. Wiring: [docs/06](../../docs/06-led-conversion.md).
+- **LED chains:** joined in pairs by one jumper each, so two hardware LED outputs drive all 4, with no LED driver code of ours: chain A = R6 → Mon DOUT jumper → R1 (68 LEDs; C3 GPIO10, ESP8266 GPIO3); chain B = R2 → 8B DOUT jumper → R11 (45 LEDs, 43 on our unit; C3 GPIO5, ESP8266 GPIO2). C3: chain A on `i2s_clockless_led_strip` (I2S + DMA), chain B on `esp32_rmt_led_strip` (`rmt_symbols: 144`); both on RMT with small buffers flickered under Wi-Fi load ([docs/08](../../docs/08-led-flicker.md)). ESP8266: `neopixelbus` (DMA, UART1). The engine only sees two ESPHome addressable lights, `strip_a` and `strip_b`, from the board file. Wiring: [docs/06](../../docs/06-led-conversion.md).
 - **Display loop** (20 ms `interval`): the layers draw into a *canvas* that records, per LED, what lit it (a *paint*: an area, an icon, the drawing, an overlay) → `Animator::roll()` redraws changing digits half-moved → `colourise()` turns each paint into a colour (area colour mode, effect at the LED's x, y) → `Animator::fade()` ramps digit LEDs in and out → `show()` copies the two frames to the strips; `face_string()` answers the editor's `GET /face`, only while an editor asks. Test patterns draw straight into the frames. Architecture and compatibility rules: [docs/07](../../docs/07-display-architecture.md).
 - **Presets:** `PresetStore` in `ledclock.h`. A preset is a 148-byte struct (`PresetData`); new settings go into its spare bytes, where 0 keeps the old meaning, so saved presets survive firmware updates. ESP32: saved with ESPHome's preferences API, one entry per slot. ESP8266: all slots, the schedule, the live settings and the NTP server in one image, in two flash sectors of our own (`FlashPair`). What is stored where: [docs/09](../../docs/09-saved-settings.md).
 - **Sleep:** `SleepWindow` in `ledclock.h`, ticked every second; the 20 ms loop clears the canvas (or keeps only messages) and caps the brightness while asleep ([docs/07](../../docs/07-display-architecture.md#sleep)). The Preset and schedule selects get their options at runtime from the saved names.
@@ -348,10 +351,11 @@ The steps:
 - **Our unit:** two LEDs are missing (the temperature "1"), set with `temp_hundreds_removed: "2"` and `chain_b_leds: "43"` in its board file; `show_skipping()` leaves them out. Its board file also holds GPIO6 low as a spare pin (it carried data in an earlier wiring).
 - **Buzzer** (C3 only): `ledc` on GPIO7 + `rtttl`, all in the board file, which adds the beep to the common file's `countdown_done` script with `!extend` ([docs/10](../../docs/10-buzzer.md)).
 - **Auto brightness** (C3 only): the board file reads the sensor and sets the global `g_auto_level` (0–1), which the 20 ms loop applies in Live before the sleep cap. The learning is `LightLearner` in `ledclock.h` ([docs/11](../../docs/11-light-sensor.md)).
+- **Remote** (C3 only): `remote_receiver` on GPIO4; `RemoteKeys` in `ledclock.h` makes presses and holds of the codes, a 20 ms interval in the board file acts on them ([docs/12](../../docs/12-remote.md)).
 
 ## Ideas
 
 - **Presets, later:** schedule entries per weekday; per-row colours; a preset playlist (cycle through presets, like WLED's).
-- **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. IR receiver → `remote_receiver` (the C3's RMT RX channels and memory blocks 2–3 are still free: chain B's RMT uses blocks 0–1, chain A is on I2S). Buttons → `binary_sensor` (switch screens).
+- **Sensors** (next): NTC → `adc` + `resistance` + `ntc` instead of Home Assistant's temperature. Buttons → `binary_sensor` (switch screens).
 - PM icon as a "Wi-Fi lost" warning.
 - Time: with no network, expect ~1–3 s/day drift (**Clock drift** measures yours); DST keeps working offline once synced. Milliseconds are a show-off: NTP is only good to ±10–50 ms.

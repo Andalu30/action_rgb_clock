@@ -81,12 +81,14 @@ In the board file, `ledclock-esp32c3.yaml`; the ESP8266 board doesn't have it. A
 | **Set dark level**, **Set bright level** | Store the light now as that point. Without foam, turn the Display off first, so its own light doesn't count |
 | **Auto brightness learns** | On/off, saved. On by default (it does nothing visible while Auto brightness is off). Finds the two points and moves them by itself |
 | **Light level**, **Auto brightness now** | What it sees, and the share it uses |
+| **Light sensor test** (Diagnostics) | Sends the two raw voltages every 2 s. Off after every restart; `tools/light_leak.py` turns it on while it runs |
 | **Auto brightness status** | Off, On, Learning (hours so far), or Waiting for the levels |
 
 **It doesn't dim until it knows the room.** Until both points are known, the clock stays at the full Display brightness. Points set by hand work at once. With none set, learning fills them in after its first 24 hours.
 
 - The Display brightness is the maximum, reached at the bright level. In between it follows the ratio of light, not the difference, as eyes do.
 - It reads every 2 s, smooths over about 6 s, ignores small changes and glides, so shadows don't show.
+- **Light level** is only sent when it changes: clear changes at most every 10 s, small ones once a minute. Sent on every reading, it flooded Home Assistant's activity list.
 - Live mode only. It never changes the Display light or a preset, and [Brightness while asleep](../firmware/esphome/README.md#sleep) still caps it.
 
 **Learning** (`LightLearner` in `ledclock.h`) keeps a histogram of the light that fades over about 3 days. Once an hour it moves the points a tenth of the way (by ratio) to what it saw: dark is the darkest 5% of the time, bright the brightest 10%, and at least 8 times apart. A point that isn't set yet goes there at once. It moves points set by hand too: turn it off to keep them. It needs 24 hours after every restart before it moves anything; the points themselves are saved.
@@ -94,6 +96,8 @@ In the board file, `ledclock-esp32c3.yaml`; the ESP8266 board doesn't have it. A
 **Tested on the clock (2026-12-29):** both ranges, the switch, and the share it works out (19% at a light level of 0.03, with the display off).
 
 **Tested on the clock (2026-12-30):** no LED leak with foam, daylight, and levels set by hand (0.04 and 2.6) used at once: 99% at a light level of 2.45.
+
+**Not run again yet:** `tools/light_leak.py` with the new Light sensor test switch.
 
 **Tested on a computer only:** the learning code, on 10 to 21 simulated days: a jump from winter to summer light, a torch 5 minutes a day, two weeks of closed shutters, and starting with no levels, one or both set.
 
