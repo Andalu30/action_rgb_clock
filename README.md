@@ -35,7 +35,7 @@ His repository has no licence, so we didn't copy his code: the firmware here is 
 | ESP32-C3 driving all LEDs | ✅ ESPHome's own drivers (I2S + DMA for chain A, RMT for chain B), chains joined in pairs by 2 jumpers; no flicker under load | [06](docs/06-led-conversion.md) · [08](docs/08-led-flicker.md) |
 | Clock firmware | ✅ Layered display: presets you save and load (like WLED; 7 built in) with a daily schedule, a nightly sleep window (dark except messages, configurable), segment-level control (raw segments, drawn segments, icon modes), colour per area and per icon (each colon dot can follow the digits or the icons), simulated milliseconds, a spinner while syncing (and on demand, with time-sync diagnostics), 14 position-aware effects, messages on any area from Home Assistant, an editor page with a live preview, animations, alternate views, countdown, scrolling text, timezones, calm (low-flicker) refresh, Home Assistant actions; separate test mode | [firmware](firmware/esphome/README.md) |
 | Buzzer | ✅ on the ESP32-C3 (GPIO7 → R9): countdown beep, tunes from Home Assistant | [10](docs/10-buzzer.md) |
-| Light sensor | 🟡 on the ESP32-C3 (GPIO3 → R3): reads the room; auto brightness built, still to test in use | [11](docs/11-light-sensor.md) |
+| Light sensor | ✅ on the ESP32-C3 (GPIO3 → R3): auto brightness; final calibration once it hangs in its place | [11](docs/11-light-sensor.md) |
 | Temperature, IR, buttons | 🔍 found on the PCB; still to trace | [hardware](hardware/README.md#peripherals-status) |
 | ESP8266 (second unit) | 🔧 builds from the same code: Wemos D1 mini, 2 jumpers, `neopixelbus` (DMA + UART1); not yet tried on a clock | [firmware](firmware/esphome/README.md#esp8266) · [06](docs/06-led-conversion.md#esp8266-wemos-d1-mini) |
 
@@ -134,10 +134,11 @@ tools/
 - [ ] **Fix the LED order inside big-digit segments.** The vertical rainbow (visible now that the flicker is gone) shows some LEDs out of place: the 28 big-digit segments have 2 LEDs each, and the position map assumes the first LED of each pair is the top one (left in a, d, g). That was never checked; the [LED map](docs/06-led-conversion.md#the-led-chains) check only confirmed which segment each LED is in. Plan: a test pattern lighting each pair's first LED red and second blue (red should be top/left everywhere), one look at the clock, then swap the reversed pairs in `ledclock.h` (`HOUR_TENS` … `MIN_ONES`) **and** `editor.js` (`BIG`), which share the mistake, so the editor preview can't show it. Only effect positions and the preview change; digits, Roll and Fade light both LEDs together
 - [ ] Second unit (ESP8266, D1 mini): wire, flash, test presets across power cuts and OTA, heap and loop time
 - [ ] Test: Bluetooth proxy on the C3 clock only (`esp32_ble_tracker` + `bluetooth_proxy`, passive scanning first; the ESP8266 has no BLE). Re-run the [08](docs/08-led-flicker.md) flicker check watching chain B (the rows, still on RMT), watch free heap and loop time for a day, check RAM and flash headroom. If the rows glitch: chain B at 144 RMT symbols, or the proxy behind a switch
-- [ ] **Light sensor, next:** shielded with foam, no LED light left to measure (2026-12-30). Measure sun, lamp and dark with the foam in, calibrate, then judge auto brightness and learning ([steps](docs/11-light-sensor.md#still-to-do))
+- [ ] Light sensor: calibrate once the clock hangs in its place, then try learning ([steps](docs/11-light-sensor.md#when-the-clock-hangs-in-its-place))
+- [ ] Buzzer: some noise heard from it when it should be quiet (2026-12-30), cause not known yet
 - [ ] Trace temperature sensor, IR receiver, buttons; measure the NTC divider
 - [x] Buzzer: traced, wired and measured, countdown beep and tunes ([10](docs/10-buzzer.md))
-- [x] Light sensor: traced, wired, read in two ranges; auto brightness in the firmware, off by default ([11](docs/11-light-sensor.md))
+- [x] Light sensor: traced, wired, shielded with foam; auto brightness, with levels set by hand or learned ([11](docs/11-light-sensor.md))
 - [ ] Add the rest to ESPHome: temperature on its row, remote, buttons, alarm
 - [ ] Reinforce the USB-C daughterboard, reassemble
 

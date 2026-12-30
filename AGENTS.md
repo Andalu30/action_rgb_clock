@@ -59,7 +59,7 @@ python ../../tools/saved_settings.py ledclock-esp8266.yaml --no-generate   # aft
 | Chain A: R6 → jumper → R1, 68 LEDs | GPIO10, `i2s_clockless_led_strip` (I2S + DMA) | GPIO3, `neopixelbus` DMA |
 | Chain B: R2 → jumper → R11, 45 LEDs (43 on our unit) | GPIO5, `esp32_rmt_led_strip`, `rmt_symbols: 96` | GPIO2, `neopixelbus` UART1 |
 | Buzzer: R9 (end away from Q3) | GPIO7, `ledc` + `rtttl`, passive, loudest ~4.15 kHz ([docs/10](docs/10-buzzer.md)) | not wired |
-| Light sensor: R3 (end at the sensor) | GPIO3, `adc` in two ranges (with and without the pin's pull-down); auto brightness, off by default, not yet tested in use ([docs/11](docs/11-light-sensor.md)) | not wired |
+| Light sensor: R3 (end at the sensor) | GPIO3, `adc` in two ranges (with and without the pin's pull-down); auto brightness, off by default; needs foam against LED light ([docs/11](docs/11-light-sensor.md)) | not wired |
 | Presets | ESPHome preferences (NVS) | Two flash sectors of our own at 0x100000 (`FlashPair`), with the schedule, the live settings presets cover and the NTP server |
 | Other saved settings | ESPHome preferences (NVS), no practical limit | ESPHome's store: 512 bytes (128 words), nearly full; check with `tools/saved_settings.py` |
 

@@ -220,7 +220,7 @@ Settings are saved and survive reboots, except Mode and the test controls.
 
 | Group | Entities |
 |---|---|
-| Display | **Display** light (colour, brightness, on/off for every mode) · **Mode** · **Preset** · **Refresh** · **Custom text** (scrolls if longer than its field) · **Show IP address** button · C3 only: Auto brightness, learns, minimum, dark level, bright level, Set dark level, Set bright level, Light level, Auto brightness now ([docs/11](../../docs/11-light-sensor.md)) |
+| Display | **Display** light (colour, brightness, on/off for every mode) · **Mode** · **Preset** · **Refresh** · **Custom text** (scrolls if longer than its field) · **Show IP address** button · C3 only: Auto brightness, learns, minimum, dark level, bright level, Set dark level, Set bright level, Light level, Auto brightness now, Auto brightness status ([docs/11](../../docs/11-light-sensor.md)) |
 | Presets | Preset name · Save preset · Rename preset · Delete preset · Restore built-in presets · Preset includes colours · Preset includes brightness · Preset name for · Preset status |
 | Countdown | Countdown minutes · Countdown seconds · Countdown start · Countdown pause · Countdown reset · Countdown shows on · Countdown beep (C3 only) · Countdown state (idle / running / paused / done) |
 | Messages | Message · Message area · Message for · Message style · Show message · Clear messages |

@@ -123,13 +123,13 @@ The order was first published by [ThinkPadNL][prior] ([02](../docs/02-prior-art.
 |---|---|---|---|---|
 | LEDs (4 chains) | ✅ | WS2812-compatible 5050 | via R6/R1/R2/R11 | done: 2 data lines. C3: R6 + R1 (jumper) on `i2s_clockless_led_strip`, R2 + R11 (jumper) on `esp32_rmt_led_strip` ([08](../docs/08-led-flicker.md)). ESP8266: `neopixelbus` (DMA, UART1) |
 | Temperature | ✅ | NTC `RT` | ? (ADC) | `adc` + `resistance` + `ntc` (need the divider resistor value) |
-| Light sensor | ✅ | `CDS` SMD sensor, with R3 (1 MΩ) to GND | not traced | on the C3: GPIO3 → R3, `adc`; auto brightness still to test in use ([11](../docs/11-light-sensor.md)) |
+| Light sensor | ✅ | `CDS` SMD sensor, with R3 (1 MΩ) to GND | not traced | on the C3: GPIO3 → R3, `adc`, auto brightness ([11](../docs/11-light-sensor.md)) |
 | IR receiver | ✅ | 3-pin module | ? | `remote_receiver`; the original remote keeps working |
 | Buttons ×4 | ✅ | tact switches | ? | `binary_sensor` |
 | Buzzer | ✅ | passive magnetic buzzer, via R9 → Q3 (NPN) → R5 | not found (no continuity from R9) | done on the C3: GPIO7 → R9, `ledc` + `rtttl` ([10](../docs/10-buzzer.md)) |
 | RTC | ✅ | Y1 32.768 kHz on MCU | IOB0/IOB1? | not needed (NTP) |
 | Battery | ✅ | 2× AAA | via D2? | out of scope |
 
-**Next:** trace each peripheral to its MCU pin with a multimeter (continuity), using the pinout in [03](../docs/03-mcu-m9f6820.md). Note which pins are ADC-capable. Then measure the NTC (resistance at room temp) and its pull-up resistor.
+**Next:** the NTC, the IR receiver and the buttons. The buzzer and the light sensor were wired at their own parts, without tracing the MCU pins; try the same. Check the voltage before connecting anything to the ESP (3.3 V at most), and measure the NTC (resistance at room temperature) and its divider resistor.
 
 [prior]: https://github.com/ThinkPadNL/ActionLEDClock

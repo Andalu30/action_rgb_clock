@@ -2,7 +2,7 @@
 
 The clock's own ambient light sensor, read by the ESP32-C3 with one wire, for auto brightness. Traced, wired and first measured on our clock on 2026-12-29.
 
-**Status:** the sensor works and tells a lit room from a dark one. Auto brightness is in the firmware but **off by default and not yet judged in use**. Foam around the sensor stopped the clock's own LEDs from shining into it (2026-12-30). Still to do: [below](#still-to-do).
+**Status (2026-12-30): done, apart from the final calibration.** The sensor reads from a dark room to daylight, foam keeps the clock's own LEDs out of it, and auto brightness runs on our clock. What is left waits until the clock hangs in its place: [below](#when-the-clock-hangs-in-its-place).
 
 ## In short
 
@@ -27,6 +27,10 @@ The signal can't go above the 3.3 V line, so it is safe for an ESP pin. The pin 
 ### Flux residue
 
 With 1 MΩ, a leak of about 2 µA reads as 2 V. After soldering, the signal never went below 1.6 V, even covered or in a dark room, and switching the ceiling light only moved it from 1.91 to 2.19 V. After cleaning with isopropyl alcohol it fell to 0.03–0.05 V face down on a table, and 0.015 V in a dark room. If your sensor never reads dark, clean around R3, R4 and the sensor first.
+
+## Foam
+
+Without shielding, the LEDs outshine the room at high brightness, and auto brightness would follow its own light. Put foam between the smoked front and the PCB, around the sensor, and leave the sensor's front open. Check both: `tools/light_leak.py` shows no change with the display on, and **Light level** still rises in daylight.
 
 ## What it reads
 
@@ -74,7 +78,7 @@ In the board file, `ledclock-esp32c3.yaml`; the ESP8266 board doesn't have it. A
 | **Auto brightness** | On/off, saved. Off by default |
 | **Auto brightness minimum** | The share of the Display brightness left in the dark (15%) |
 | **Auto brightness dark level**, **bright level** | The two calibration points, in the units of Light level. 0 = not set yet (the default) |
-| **Set dark level**, **Set bright level** | Store the light now as that point. Turn the Display off first, so its own light doesn't count |
+| **Set dark level**, **Set bright level** | Store the light now as that point. Without foam, turn the Display off first, so its own light doesn't count |
 | **Auto brightness learns** | On/off, saved. On by default (it does nothing visible while Auto brightness is off). Finds the two points and moves them by itself |
 | **Light level**, **Auto brightness now** | What it sees, and the share it uses |
 | **Auto brightness status** | Off, On, Learning (hours so far), or Waiting for the levels |
@@ -89,15 +93,15 @@ In the board file, `ledclock-esp32c3.yaml`; the ESP8266 board doesn't have it. A
 
 **Tested on the clock (2026-12-29):** both ranges, the switch, and the share it works out (19% at a light level of 0.03, with the display off).
 
-**Tested on a computer only:** the learning code, on 2–3 simulated weeks: a jump from winter to summer light, a torch 5 minutes a day, two weeks of closed shutters.
+**Tested on the clock (2026-12-30):** no LED leak with foam, daylight, and levels set by hand (0.04 and 2.6) used at once: 99% at a light level of 2.45.
 
-**Not tested yet:** how it looks with the display on, daylight, and learning on the clock.
+**Tested on a computer only:** the learning code, on 10 to 21 simulated days: a jump from winter to summer light, a torch 5 minutes a day, two weeks of closed shutters, and starting with no levels, one or both set.
 
-## Still to do
+**Not tested yet:** how it looks through an evening, direct sun, the lamp and a dark room with the foam in, and learning on the clock.
 
-1. ~~How much LED light still gets in~~: none to measure with foam (2026-12-30, above). To repeat it: Auto brightness off, steady light, `python tools/light_leak.py <clock>` (about a minute; it puts the display back).
-2. **More light levels, with the foam in:** direct sun, the ceiling light in the evening, a dark room. Cloudy daylight is done: 2.6 in the room, 23 at the window facing out. Check that the bright range isn't at its limit in full sun (Light level near 59).
-3. **Calibrate where the clock will hang:** **Set dark level** in a dark room, **Set bright level** in the brightest normal light there, not at the window. Until then, 0.04 and 2.6 are sensible values for our clock.
-4. **Turn on Auto brightness** at the usual colour and brightness. Look for: dims when the room goes dark, comes back, no hunting up and down. If it stays bright in the dark, the LEDs still leak in too much.
-5. **Then learning:** on for a few days, and check that the two points stay sensible.
-6. **Clean up:** the two raw "Light sensor voltage" entities are for this testing and can go afterwards (`tools/light_leak.py` uses them).
+## When the clock hangs in its place
+
+1. **Calibrate there:** **Set bright level** in the brightest normal light, **Set dark level** in the dark. Until then ours uses 2.6 and 0.04.
+2. **Watch it for an evening:** it should dim as the room goes dark and come back, without hunting up and down.
+3. **Learning, if wanted:** turn it on for a few days and check that the two levels stay sensible.
+4. **Then tidy up:** the two raw "Light sensor voltage" entities are there for testing and can go (`tools/light_leak.py` uses them).
