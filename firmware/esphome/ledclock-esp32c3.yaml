@@ -26,7 +26,7 @@ substitutions:
   pin_light: GPIO3  # -> R3, the end at the light sensor (auto brightness)
   pin_light_num: GPIO_NUM_3   # the same pin, for ESP-IDF's pull-down calls
   pin_ir: GPIO4     # -> the IR receiver's left leg, its output (docs/12-remote.md)
-  pin_ntc: GPIO1    # -> one leg of the thermistor RT; its other leg -> GND (debugging)
+  pin_ntc: GPIO1    # -> one leg of the thermistor RT; its other leg -> 3.3 V (debugging)
   pin_ntc_num: GPIO_NUM_1
   buzzer_hz: "4150.0f"   # where our buzzer is loudest
   key_beep_level: "0.2f"  # the remote's beep: 0.5 = as loud as the alarm
@@ -303,7 +303,7 @@ sensor:
     unit_of_measurement: "%"
     accuracy_decimals: 0
     web_server: {sorting_group_id: grp_display, sorting_weight: 27}
-  # Debugging: the thermistor, against the C3's own pull-up (about 45 kOhm, not precise).
+  # Debugging: the thermistor, against the C3's own pull-down (about 45 kOhm, not precise).
   - platform: adc
     id: adc_ntc
     internal: true
@@ -361,7 +361,8 @@ interval:
       - lambda: |-
           static int n = 0;
           static float sum = 0;
-          gpio_pullup_en(${pin_ntc_num});   // the ADC setup may turn it off; harmless to repeat
+          gpio_pullup_dis(${pin_ntc_num});
+          gpio_pulldown_en(${pin_ntc_num});   // the ADC setup may turn it off; harmless to repeat
           sum += id(adc_ntc).sample();
           if (++n < 64)
             return;
@@ -369,7 +370,7 @@ interval:
           n = 0;
           sum = 0;
           id(s_ntc_voltage).publish_state(v);
-          id(s_ntc_ohm).publish_state(v < 3.2f ? 45.0f * v / (3.3f - v) : NAN);
+          id(s_ntc_ohm).publish_state(v > 0.05f ? 45.0f * (3.3f - v) / v : NAN);
   # The remote's buttons: do it, show it on the big digits (over everything, also while asleep).
   - interval: 20ms
     then:
