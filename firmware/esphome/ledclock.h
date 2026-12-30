@@ -707,6 +707,28 @@ inline void put_countdown(Canvas &cv, int field, const Countdown &c, uint32_t se
   }
 }
 
+/// Setting the countdown with the remote: minutes and seconds on the big digits, the part + and -
+/// change blinking (`age`: ms since the last button, so it stays lit while you press). From an
+/// hour up it is H:MM, and the seconds show alone as "S 30".
+inline void put_countdown_setting(Canvas &cv, uint32_t set_ms, bool seconds, uint32_t age) {
+  const uint32_t s = set_ms / 1000;
+  const bool hide = age % 1000 >= 700, hours = s >= 3600;
+  std::string text;
+  if (hours && seconds)
+    text = hide ? "S" : fmt("S %02d", (int) (s % 60));
+  else if (hours)
+    text = hide ? "" : fmt("%2d%02d", (int) std::min<uint32_t>(s / 3600, 99), (int) (s / 60 % 60));
+  else if (hide)
+    text = seconds ? fmt("%02d", (int) (s / 60)) : fmt("  %02d", (int) (s % 60));
+  else
+    text = fmt("%02d%02d", (int) (s / 60), (int) (s % 60));
+  clear_area(cv, F_BIG);
+  put_text(cv, F_BIG, text, 0);
+  cv.still |= 1 << F_BIG;  // blinking: no animation
+  if (!(hours && seconds))
+    colon_on(cv);
+}
+
 // =============================================================== the screen
 
 struct Settings {

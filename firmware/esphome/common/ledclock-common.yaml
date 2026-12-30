@@ -250,6 +250,8 @@ globals:
   # The countdown on the big digits for now, over whatever they normally show (the remote's Count
   # button). Not a setting: nothing saved changes.
   - {id: g_cd_screen, type: bool, initial_value: 'false'}
+  - {id: g_cd_seconds, type: bool, initial_value: 'false'}   # setting its seconds, else minutes
+  - {id: g_cd_touched, type: uint32_t, initial_value: '0'}   # millis() of the last button
   # Presets live in ledclock.h (PresetStore): one flash entry per slot on the ESP32, two own
   # flash sectors (FlashPair) on the ESP8266. Messages and pop-ups:
   # ledclock::overlays().
@@ -1545,6 +1547,8 @@ interval:
             s.force_spinner = manual_sync && sync_show == MSS_SPINNER;
             render_live(cv, s, st, id(sntp_time).now().is_valid() && !(manual_sync && sync_show == MSS_SCREEN));
             put_drawing(cv, drawing());
+            if (id(g_cd_screen) && cd.state == Countdown::IDLE)
+              put_countdown_setting(cv, s.countdown_ms, id(g_cd_seconds), now - id(g_cd_touched));
             if (cd.state != Countdown::IDLE && s.big != BIG_COUNTDOWN) {   // else the preset shows it already
               const int field = countdown_field(id(sel_cd_area).active_index().value_or(CDA_BIG));
               clear_area(cv, field);

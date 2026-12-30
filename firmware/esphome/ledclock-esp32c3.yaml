@@ -337,8 +337,8 @@ interval:
     then:
       - lambda: |-
           using namespace ledclock;
-          static uint32_t cd_touched = 0;   // back to the normal screen 30 s after the last button
-          if (id(g_cd_screen) && countdown().state == Countdown::IDLE && millis() - cd_touched > 30000)
+          // Back to the normal screen 30 s after the last button
+          if (id(g_cd_screen) && countdown().state == Countdown::IDLE && millis() - id(g_cd_touched) > 30000)
             id(g_cd_screen) = false;
           for (const auto &e : remote_keys().take(millis())) {
             if (!id(sw_remote).state)
@@ -362,7 +362,12 @@ interval:
             };
             auto &cd = countdown();
             const uint32_t now = millis();
-            cd_touched = now;
+            id(g_cd_touched) = now;
+            auto open_countdown = []() {   // starts with the minutes
+              if (!id(g_cd_screen))
+                id(g_cd_seconds) = false;
+              id(g_cd_screen) = true;
+            };
             // Is the countdown on the big digits: the preset's screen, ours, or shown over another?
             const bool cd_shown =
                 id(g_cd_screen) || id(sel_big).active_index().value_or(0) == BIG_COUNTDOWN ||
@@ -396,19 +401,26 @@ interval:
               case K_PLUS:
               case K_MINUS: {
                 const bool up = e.key == K_PLUS;
-                // The countdown on the big digits, not running: its minutes. The digits show it.
+                // The countdown on the big digits, not running: its minutes or seconds. The digits show it.
                 if (cd_shown && cd.state != Countdown::RUNNING) {
                   overlays().clear(-1, OS_KEY);
-                  id(g_cd_screen) = true;
+                  open_countdown();
+                  const bool seconds = id(g_cd_seconds);
                   if (cd.state == Countdown::PAUSED) {
+                    const uint32_t step = seconds ? 1000 : 60000;
                     if (up)
-                      cd.left_ms += 60000;
-                    else if (cd.left_ms > 60000)
-                      cd.left_ms -= 60000;
+                      cd.left_ms += step;
+                    else if (cd.left_ms > step)
+                      cd.left_ms -= step;
                   } else {
                     cd.reset();
-                    const float m = id(n_cd_min).state + (up ? 1 : -1);
-                    id(n_cd_min).make_call().set_value(clamp(m, 0.0f, 5999.0f)).perform();
+                    if (seconds) {   // around at 59, without touching the minutes
+                      const int s = ((int) id(n_cd_sec).state + (up ? 1 : 59)) % 60;
+                      id(n_cd_sec).make_call().set_value(s).perform();
+                    } else {
+                      const float m = id(n_cd_min).state + (up ? 1 : -1);
+                      id(n_cd_min).make_call().set_value(clamp(m, 0.0f, 5999.0f)).perform();
+                    }
                   }
                 } else {
                   set_brightness(step_brightness(percent, up));
@@ -416,6 +428,15 @@ interval:
                 break;
               }
               case K_SET: {
+                // Setting the countdown: minutes <-> seconds. Otherwise the next preset.
+                if (id(g_cd_screen) && (cd.state == Countdown::IDLE || cd.state == Countdown::PAUSED)) {
+                  id(g_cd_seconds) = !id(g_cd_seconds);
+                  if (cd.state == Countdown::PAUSED)
+                    say(id(g_cd_seconds) ? "SEC" : "Min");
+                  else
+                    overlays().clear(-1, OS_KEY);   // the part being set blinks
+                  break;
+                }
                 const size_t n = presets().count();   // the option after them is "Custom"
                 if (n == 0)
                   break;
@@ -469,7 +490,7 @@ interval:
                   cd.start(now, s * 1000);
                   say(s > 0 ? "Go" : "0000");
                 }
-                id(g_cd_screen) = true;
+                open_countdown();
                 break;
               case K_OK:
                 id(buzzer_stop).execute();
