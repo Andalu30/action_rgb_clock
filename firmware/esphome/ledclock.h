@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright (c) 2026 Juan Arteaga Carmona
 #pragma once
 // Display engine for the Action "RGB Digital Wall Clock" (EM3244 PCB).
 //

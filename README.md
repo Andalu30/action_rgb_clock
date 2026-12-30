@@ -160,3 +160,16 @@ To be honest about it: this repo is AI slop. Good slop, I'd like to think, but s
 An AI assistant (Claude, by Anthropic) did the research and the writing. It read the datasheets and ThinkPadNL's README, wrote these docs and all of the firmware, and proposed the tests. I did the hands-on part: the USB tests, opening the clock, the photos, desoldering, wiring and jumpers, the multimeter work, and flashing and judging every build on the real clock. Nothing counted as working until it ran on the clock and looked right.
 
 The AI was wrong plenty of times. Several of its theories, and the custom LED drivers it wrote, went nowhere; the actual fault was a missing ground, found with a continuity check. That story is in [our build](docs/our-build.md). Treat the analysis here as a lab notebook, not gospel, and check things on your own unit. If you want to see how this clock was worked out by a person with a logic analyser and some patience, [ThinkPadNL's README](https://github.com/ThinkPadNL/ActionLEDClock) is the one to read.
+
+## Licence
+
+Split the way ESPHome does it; full texts in [LICENSE](LICENSE):
+
+| What | Licence |
+|---|---|
+| C++ code: [`ledclock.h`](firmware/esphome/ledclock.h) | GPLv3 |
+| Everything else: YAML, editor page, tools, docs, photos | MIT |
+
+Compiled firmware contains ESPHome's GPLv3 code, so if you share a firmware binary, the GPLv3 applies to it: offer the source too.
+
+[ThinkPadNL's original](https://github.com/ThinkPadNL/ActionLEDClock) is his own work and isn't covered by this licence. We use his findings about the hardware, with credit, and none of his code.
