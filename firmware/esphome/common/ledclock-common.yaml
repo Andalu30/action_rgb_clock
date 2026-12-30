@@ -1551,6 +1551,8 @@ interval:
                   put_countdown(cv, s.big == BIG_COUNTDOWN ? F_BIG : countdown_field(id(sel_cd_area).active_index().value_or(CDA_BIG)),
                                 cd, s.countdown_ms, now);
                 overlays().render(cv, now, OS_MESSAGE);
+              } else {
+                overlays().render(cv, now, OS_KEY);   // a button of the remote: someone is there
               }
             } else {
               overlays().render(cv, now, asleep ? OS_MESSAGE : -1);   // no pop-ups while asleep

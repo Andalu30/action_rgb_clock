@@ -1065,9 +1065,9 @@ inline void put_drawing(Canvas &cv, const Drawing &d) {
 
 enum OverlayArea : uint8_t { OA_BIG, OA_SMALL, OA_DATE, OA_FACE, OA_ICONS };  // = the "Message area" select
 enum OverlayColour : uint8_t { OC_AREA, OC_ACCENT, OC_RGB, OC_ACCENT2 };
-enum OverlaySource : uint8_t { OS_MESSAGE, OS_EVENT };
-constexpr int N_OVERLAYS = 6;  // one message per area (5) + a pop-up
-constexpr int PRIORITY_MESSAGE = 20, PRIORITY_EVENT = 30;
+enum OverlaySource : uint8_t { OS_MESSAGE, OS_EVENT, OS_KEY };
+constexpr int N_OVERLAYS = 7;  // one message per area (5) + a pop-up + a remote button
+constexpr int PRIORITY_MESSAGE = 20, PRIORITY_EVENT = 30, PRIORITY_KEY = 40;
 
 inline int overlay_field(int area) { return area == OA_SMALL ? F_SMALL : area == OA_DATE ? F_DATE : F_BIG; }
 
@@ -1144,7 +1144,7 @@ class Overlays {
       if (n > w)
         o.length = std::max<uint32_t>(o.length, (uint32_t) (n + w) * SCROLL_MS);
     }
-    ESP_LOGI("overlay", "%s on area %d for %us: %s", source == OS_EVENT ? "Pop-up" : "Message", area,
+    ESP_LOGI("overlay", "%s on area %d for %us: %s", source == OS_KEY ? "Button" : source == OS_EVENT ? "Pop-up" : "Message", area,
              (unsigned) (o.length / 1000), text.c_str());
   }
 
@@ -1169,11 +1169,11 @@ class Overlays {
   }
 
   /// Draw the overlays over the canvas, lowest priority first. `only`: just that source
-  /// (OS_MESSAGE while asleep), -1 = all.
+  /// (OS_MESSAGE while asleep), -1 = all. Button feedback (OS_KEY) always shows: someone is there.
   void render(Canvas &cv, uint32_t now, int only = -1) const {
     int order[N_OVERLAYS], n = 0;
     for (int i = 0; i < N_OVERLAYS; i++)
-      if (this->slot_[i].used && (only < 0 || this->slot_[i].source == only))
+      if (this->slot_[i].used && (only < 0 || this->slot_[i].source == only || this->slot_[i].source == OS_KEY))
         order[n++] = i;
     auto before = [this](int x, int y) {
       return std::make_pair(this->slot_[x].priority, this->slot_[x].seq) <
@@ -1245,6 +1245,106 @@ inline uint8_t parse_colour(const std::string &s, Color *rgb) {
       return OC_RGB;
     }
   return OC_AREA;
+}
+
+// =============================================================== the clock's remote control
+
+/// The nine buttons, left to right, top to bottom.
+enum RemoteKey : uint8_t {
+  K_POWER, K_BRIGHTNESS, K_ALARM, K_PLUS, K_SET, K_MINUS, K_COUNT, K_OK, K_COLOUR, N_KEYS, K_NONE = 255,
+};
+constexpr uint16_t REMOTE_ADDRESS = 0x5198;  // NEC, as ESPHome's remote_receiver decodes it
+static const struct {
+  uint16_t command;
+  const char *name;  // in the Home Assistant event
+  bool hold;         // holding does something else, so a short press only counts on release
+} REMOTE_KEYS[N_KEYS] = {{0x0FF0, "power", false}, {0x8778, "brightness", true}, {0x4BB4, "alarm", false},
+                         {0xC33C, "plus", false},  {0x2DD2, "set", false},       {0xA55A, "minus", false},
+                         {0x6996, "count", true},  {0xE11E, "ok", false},        {0x1EE1, "colour", true}};
+
+/// Turns the remote's codes into presses. A held button sends its code once, then a short repeat
+/// frame every ~108 ms; there is no "released" code, only silence.
+class RemoteKeys {
+ public:
+  // DOWN: at once, for the beep. PRESS: do it. HOLD: once, after HOLD_MS. REPEAT: + and - held.
+  enum What : uint8_t { DOWN, PRESS, HOLD, REPEAT };
+  struct Event {
+    uint8_t key, what;
+  };
+  static constexpr uint32_t HOLD_MS = 700, REPEAT_MS = 400, RELEASE_MS = 250;
+
+  /// A full code. False if it isn't a button of the clock's remote.
+  bool code(uint16_t address, uint16_t command, uint32_t now) {
+    this->release_();
+    if (address != REMOTE_ADDRESS)
+      return false;
+    for (uint8_t k = 0; k < N_KEYS; k++) {
+      if (REMOTE_KEYS[k].command != command)
+        continue;
+      this->key_ = k;
+      this->start_ = this->last_ = now;
+      this->held_ = false;
+      this->pending_ = REMOTE_KEYS[k].hold;
+      this->events_.push_back({k, DOWN});
+      if (!this->pending_)
+        this->events_.push_back({k, PRESS});
+      return true;
+    }
+    return false;
+  }
+  /// Every raw frame: picks out the repeats (9 ms on, 2.25 ms off, 0.56 ms on).
+  void raw(const std::vector<int32_t> &x, uint32_t now) {
+    if (this->key_ == K_NONE || x.size() < 3 || x.size() > 4)
+      return;
+    if (abs(x[0] - 9000) > 1500 || abs(x[1] + 2250) > 500 || abs(x[2] - 560) > 300)
+      return;
+    this->last_ = now;
+    if (!this->held_ && now - this->start_ >= HOLD_MS) {
+      this->held_ = true;
+      this->pending_ = false;
+      this->events_.push_back({this->key_, HOLD});
+    }
+    if ((this->key_ == K_PLUS || this->key_ == K_MINUS) && now - this->start_ >= REPEAT_MS)
+      this->events_.push_back({this->key_, REPEAT});
+  }
+  /// Call often: the events since the last call.
+  std::vector<Event> take(uint32_t now) {
+    if (this->key_ != K_NONE && now - this->last_ > RELEASE_MS)
+      this->release_();
+    std::vector<Event> e;
+    e.swap(this->events_);
+    return e;
+  }
+
+ protected:
+  void release_() {
+    if (this->key_ != K_NONE && this->pending_)
+      this->events_.push_back({this->key_, PRESS});
+    this->key_ = K_NONE;
+    this->pending_ = false;
+  }
+  std::vector<Event> events_;
+  uint32_t start_{0}, last_{0};
+  uint8_t key_{K_NONE};
+  bool held_{false}, pending_{false};
+};
+inline RemoteKeys &remote_keys() {
+  static RemoteKeys k;
+  return k;
+}
+
+/// The brightness (%) after one step of + or -: 5 at a time, 1 at a time below 10.
+inline int step_brightness(int percent, bool up) {
+  if (up)
+    return percent < 10 ? percent + 1 : std::min(100, percent / 5 * 5 + 5);
+  return percent <= 10 ? std::max(1, percent - 1) : std::max(10, (percent - 1) / 5 * 5);
+}
+/// The Brightness button: the next of 10, 25, 50, 75, 100, then around.
+inline int next_brightness(int percent) {
+  for (int b : {10, 25, 50, 75, 100})
+    if (b > percent)
+      return b;
+  return 10;
 }
 
 // =============================================================== colours and effects

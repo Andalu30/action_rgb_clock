@@ -25,8 +25,9 @@ substitutions:
   pin_buzzer: GPIO7 # -> R9, the end away from Q3 (docs/10-buzzer.md)
   pin_light: GPIO3  # -> R3, the end at the light sensor (auto brightness)
   pin_light_num: GPIO_NUM_3   # the same pin, for ESP-IDF's pull-down calls
-  pin_ir: GPIO4     # -> the IR receiver's output (debugging: not wired yet)
+  pin_ir: GPIO4     # -> the IR receiver's output (the clock's remote)
   buzzer_hz: "4150.0f"   # where our buzzer is loudest
+  key_beep_level: "0.2f"  # the remote's beep: 0.5 = as loud as the alarm
   # Our unit only (docs/our-build.md): the temperature hundreds "1" (5B, 5C =
   # R11 #0/#1) is removed, so chain B is 2 LEDs short. Intact board: "0" and "45".
   temp_hundreds_removed: "2"
@@ -64,7 +65,8 @@ rtttl:
   output: buzzer
   gain: 50%
 
-# The clock's own IR receiver. Debugging: every code it understands goes to the log.
+# The clock's own IR receiver and remote. ledclock::RemoteKeys makes presses of the codes; what
+# each button does is in the 20 ms interval below. Codes of other NEC remotes only go to the log.
 # RMT block 3; chain B's LEDs have blocks 0-2. The LEDs must be set up first (they are: a
 # higher setup priority), or the receiver would take block 2.
 remote_receiver:
@@ -74,7 +76,12 @@ remote_receiver:
   tolerance: 25%
   filter: 50us
   idle: 10ms
-  dump: all
+  on_nec:
+    - lambda: |-
+        if (!ledclock::remote_keys().code(x.address, x.command, millis()))
+          ESP_LOGI("remote", "Not our remote: NEC address 0x%04X, command 0x%04X", x.address, x.command);
+  on_raw:
+    - lambda: 'ledclock::remote_keys().raw(x, millis());'
 
 api:
   actions:
@@ -84,6 +91,7 @@ api:
       then:
         - script.stop: buzzer_test
         - script.stop: buzzer_alarm
+        - script.stop: key_beep
         - output.turn_off: buzzer      # so a bad tune can't leave a beep sounding
         - rtttl.stop: {id: buzzer_tune}
         - rtttl.play: {id: buzzer_tune, rtttl: !lambda 'return tune;'}
@@ -116,6 +124,38 @@ script:
       - rtttl.play:
           id: buzzer_tune
           rtttl: "test:d=8,o=7,b=140:c,d,e,f,g,e,c,e,4g,4c"
+  # A short tick for a button of the remote. Never over the alarm or a tune.
+  - id: key_beep
+    mode: restart
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(sw_key_beep).state && !ledclock::sleep_window().asleep() && !id(buzzer_alarm).is_running() &&
+                     !id(buzzer_test).is_running() && !id(buzzer_tune).is_playing();
+          then:
+            - lambda: |-
+                id(buzzer).update_frequency(${buzzer_hz});
+                id(buzzer).set_level(${key_beep_level});
+            - delay: 30ms
+            - output.turn_off: buzzer
+  - id: buzzer_stop
+    then:
+      - script.stop: buzzer_test
+      - script.stop: buzzer_alarm
+      - rtttl.stop: {id: buzzer_tune}
+      - output.turn_off: buzzer
+  # Every press, for automations: button = power, brightness, alarm, plus, set, minus, count, ok
+  # or colour; action = press or hold.
+  - id: remote_event
+    mode: queued
+    parameters: {button: string, action: string}
+    then:
+      - homeassistant.event:
+          event: esphome.${ha_name}_remote
+          data:
+            button: !lambda 'return button;'
+            action: !lambda 'return action;'
   # Added to the common file's script (which tells Home Assistant).
   - id: !extend countdown_done
     then:
@@ -132,6 +172,22 @@ switch:
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
     web_server: {sorting_group_id: grp_countdown, sorting_weight: 6}
+  - platform: template
+    id: sw_remote
+    name: Remote control
+    icon: mdi:remote
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: grp_behaviour, sorting_weight: 30}
+  - platform: template
+    id: sw_key_beep
+    name: Remote beep
+    icon: mdi:volume-medium
+    entity_category: config
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+    web_server: {sorting_group_id: grp_behaviour, sorting_weight: 31}
   # Dims Live with the room, between "Auto brightness minimum" (at the dark level) and the
   # Display brightness (at the bright level). Full brightness until both levels are known: set by
   # hand (used at once) or learned (after a day).
@@ -242,6 +298,142 @@ text_sensor:
     web_server: {sorting_group_id: grp_display, sorting_weight: 28}
 
 interval:
+  # The remote's buttons: do it, show it on the big digits (over everything, also while asleep).
+  - interval: 20ms
+    then:
+      - lambda: |-
+          using namespace ledclock;
+          for (const auto &e : remote_keys().take(millis())) {
+            if (!id(sw_remote).state)
+              continue;
+            if (e.what == RemoteKeys::DOWN) {
+              id(key_beep).execute();
+              continue;
+            }
+            const bool hold = e.what == RemoteKeys::HOLD, repeat = e.what == RemoteKeys::REPEAT;
+            if (!repeat) {
+              ESP_LOGI("remote", "%s: %s", REMOTE_KEYS[e.key].name, hold ? "hold" : "press");
+              id(remote_event).execute(REMOTE_KEYS[e.key].name, hold ? "hold" : "press");
+            }
+            if (hold && !REMOTE_KEYS[e.key].hold)
+              continue;   // only Home Assistant uses that one
+            if (hold)
+              id(key_beep).execute();
+            auto say = [](const std::string &text, uint8_t colour = OC_AREA, Color rgb = Color::BLACK) {
+              overlays().show(OA_BIG, OS_KEY, PRIORITY_KEY, text, 2, colour, rgb);
+            };
+            auto &cd = countdown();
+            const uint32_t now = millis();
+            const auto &light = id(display_light).remote_values;
+            const int percent = (int) lroundf(light.get_brightness() * 100.0f);
+            auto set_brightness = [&say](int p) {
+              id(display_light).make_call().set_state(true).set_brightness(p / 100.0f).perform();
+              say(p == 100 ? "b100" : fmt("b %2d", p));
+            };
+            switch (e.key) {
+              case K_POWER:
+                if (sleep_window().asleep()) {   // dark because of the sleep window: wake up
+                  sleep_window().force(false);
+                  id(display_light).make_call().set_state(true).perform();
+                  say("On");
+                } else {
+                  const bool on = !light.is_on();
+                  id(display_light).make_call().set_state(on).perform();
+                  say(on ? "On" : "Off");
+                }
+                break;
+              case K_BRIGHTNESS:
+                if (hold) {
+                  id(sw_auto_bright).toggle();
+                  say(id(sw_auto_bright).state ? "A On" : "AOff");
+                } else {
+                  set_brightness(next_brightness(percent));
+                }
+                break;
+              case K_PLUS:
+              case K_MINUS: {
+                const bool up = e.key == K_PLUS;
+                // The countdown on the big digits, not running: its minutes. The digits show it.
+                if (id(sel_big).active_index().value_or(0) == BIG_COUNTDOWN && cd.state != Countdown::RUNNING) {
+                  overlays().clear(-1, OS_KEY);
+                  if (cd.state == Countdown::PAUSED) {
+                    if (up)
+                      cd.left_ms += 60000;
+                    else if (cd.left_ms > 60000)
+                      cd.left_ms -= 60000;
+                  } else {
+                    cd.reset();
+                    const float m = id(n_cd_min).state + (up ? 1 : -1);
+                    id(n_cd_min).make_call().set_value(clamp(m, 0.0f, 5999.0f)).perform();
+                  }
+                } else {
+                  set_brightness(step_brightness(percent, up));
+                }
+                break;
+              }
+              case K_SET: {
+                const size_t n = presets().count();   // the option after them is "Custom"
+                if (n == 0)
+                  break;
+                const size_t next = id(sel_preset).active_index().value_or(n) + 1;
+                const size_t i = next < n ? next : 0;
+                id(sel_preset).make_call().set_index(i).perform();
+                say(id(sel_preset).at(i).value_or(""));
+                break;
+              }
+              case K_COLOUR:
+                if (hold) {
+                  const size_t i = (id(sel_effect).active_index().value_or(0) + 1) % id(sel_effect).size();
+                  id(sel_effect).make_call().set_index(i).perform();
+                  say(id(sel_effect).at(i).value_or(""));
+                } else {
+                  static const struct { const char *name, *shown; } COLOURS[] = {
+                      {"white", "Whit"}, {"red", "rEd"}, {"orange", "Orng"}, {"yellow", "YEL"}, {"green", "Grn"},
+                      {"cyan", "CYAn"}, {"blue", "bLUE"}, {"purple", "PurP"}, {"pink", "PInk"}};
+                  constexpr int N = sizeof(COLOURS) / sizeof(COLOURS[0]);
+                  auto near = [](float a, uint8_t b) { return fabsf(a - b / 255.0f) < 0.02f; };
+                  int next = 0;   // after one of these colours: the next; after any other: white
+                  Color rgb;
+                  for (int i = 0; i < N; i++) {
+                    parse_colour(COLOURS[i].name, &rgb);
+                    if (near(light.get_red(), rgb.r) && near(light.get_green(), rgb.g) && near(light.get_blue(), rgb.b))
+                      next = (i + 1) % N;
+                  }
+                  parse_colour(COLOURS[next].name, &rgb);
+                  id(display_light).make_call().set_state(true)
+                      .set_rgb(rgb.r / 255.0f, rgb.g / 255.0f, rgb.b / 255.0f).perform();
+                  say(COLOURS[next].shown, OC_RGB, rgb);   // in the colour itself, whatever the effect
+                }
+                break;
+              case K_COUNT:
+                if (hold) {
+                  id(buzzer_stop).execute();
+                  cd.reset();
+                  say("rSEt");
+                } else if (cd.state == Countdown::RUNNING) {
+                  cd.pause(now);
+                  say("PAUS");
+                } else if (cd.state == Countdown::PAUSED) {
+                  cd.resume(now);
+                  say("Go");
+                } else {
+                  const uint32_t s = (uint32_t) id(n_cd_min).state * 60 + (uint32_t) id(n_cd_sec).state;
+                  cd.start(now, s * 1000);
+                  say(s > 0 ? "Go" : "0000");
+                }
+                break;
+              case K_OK:
+                id(buzzer_stop).execute();
+                overlays().clear(-1);
+                if (cd.state == Countdown::DONE)   // stop the blinking zeros too
+                  cd.reset();
+                say("OK");
+                break;
+              case K_ALARM:   // no alarm on the clock yet: only Home Assistant uses it
+                say("AL--");
+                break;
+            }
+          }
   # One second per range, in turn: R3 alone (1 MOhm: dim light), then with the C3's own
   # pull-down (~45 kOhm, not precise) in parallel. The first 250 ms settle; the rest is averaged.
   - interval: 50ms
