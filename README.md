@@ -60,7 +60,7 @@ Remove R6/R1/R2/R11, check every chain has ground and 5 V, then:
 | 8B LED DOUT | R11 data (pad, J6 or first temperature LED) | B: temperature row, °C/°F, DST (20) |
 | GPIO7 | R9, the end away from Q3 | the buzzer, optional ([10](docs/10-buzzer.md)) |
 | GPIO3 | R3, the end at the light sensor | the light sensor, optional ([11](docs/11-light-sensor.md)) |
-| GPIO4 | the IR receiver's output leg | the remote, optional ([12](docs/12-remote.md)) |
+| GPIO4 | the IR receiver's left leg (from the front, legs down) | the remote, optional ([12](docs/12-remote.md)) |
 | 5V / G | `POWER/+` / GND | don't plug the ESP's USB in at the same time |
 
 With an ESP32-S3 or classic ESP32 (4+ RMT channels), you could wire all four pads directly instead, with a board file of your own (no ready-made one here). Details: [06](docs/06-led-conversion.md#choose-the-wiring).

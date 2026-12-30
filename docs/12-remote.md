@@ -4,13 +4,21 @@ The clock's own IR receiver and remote, read by the ESP32-C3. Wired and tested o
 
 ## In short
 
-- **Wire:** ESP **GPIO4 → the IR receiver's output leg**. Its supply and ground are already on the board.
+- **Wire:** ESP **GPIO4 → the IR receiver's left leg** (its output), seen from the front with the legs down. Its supply and ground are already on the board.
 - **All nine buttons work.** They are standard NEC codes.
 - **On the ESP32-C3,** the receiver shares hardware with one LED chain, and needs [three settings](#sharing-the-rmt-with-the-leds) to get along with it.
 
 ## The receiver
 
-A 3-pin module at the front, next to the light sensor ([photo](../hardware/README.md#ir-receiver--light-sensor-5)). Seen from the front with its legs down, the **right leg is the 3.3 V supply** (measured, steady). The output is one of the other two and the last one is ground: check with a meter, we didn't note which is which. The output rests high and goes low when it sees a signal, so the firmware reads it inverted.
+A 3-pin module at the front, next to the light sensor ([photo](../hardware/README.md#ir-receiver--light-sensor-5)). Seen from the front with its legs down:
+
+| Leg | What | How we know |
+|---|---|---|
+| **Left** | Output: the wire to GPIO4 | wired, and it works |
+| Middle | Ground | inferred: the only one left |
+| Right | 3.3 V supply | measured, steady |
+
+The output rests high and goes low when it sees a signal, so the firmware reads it inverted.
 
 It reads other remotes too: a TV remote (Philips RC6) decoded cleanly.
 
