@@ -44,6 +44,7 @@ const ID = {
   autoDark: 'number/Auto brightness dark level', autoBright: 'number/Auto brightness bright level',
   setDark: 'button/Set dark level', setBright: 'button/Set bright level',
   lightLevel: 'sensor/Light level', autoNow: 'sensor/Auto brightness now',
+  autoStatus: 'text_sensor/Auto brightness status',
   tz: 'select/Timezone', tzMsg: 'number/Timezone name for', h12: 'switch/12-hour clock',
   leadingZero: 'switch/Leading zero', unit: 'select/Temperature unit', mode: 'select/Mode',
   refresh: 'select/Refresh',
@@ -560,7 +561,11 @@ function autoBrightnessInfo() {
     const level = Number(val(ID.lightLevel)), share = Number(val(ID.autoNow));
     const known = (id, v) => cache.has(id) && val(id) !== null && Number.isFinite(v);
     const seen = known(ID.lightLevel, level) ? `Light level now: ${level.toFixed(3)}.` : 'No light level yet.';
-    const used = on(ID.autoOn) && known(ID.autoNow, share) ? ` Showing ${Math.round(share)} % of the Display brightness.` : '';
+    const status = st(ID.autoStatus) || '';
+    const used = !on(ID.autoOn) ? ''
+      : status.startsWith('Learning') ? ` ${status}, at full brightness until then.`
+        : status.startsWith('Waiting') ? ' At full brightness until both levels are set, or learned.'
+          : known(ID.autoNow, share) ? ` Showing ${Math.round(share)} % of the Display brightness.` : '';
     const lit = st(ID.display) === 'ON' ? ' The Display is on, so its own light counts too: turn it off before setting a level.' : '';
     p.textContent = seen + used + lit;
   });
@@ -665,7 +670,7 @@ function build() {
           h('button', { onclick: () => post(ID.setDark, 'press'), title: 'Store the light level now as the dark level' }, 'Set dark level'),
           h('button', { onclick: () => post(ID.setBright, 'press'), title: 'Store the light level now as the bright level' }, 'Set bright level')),
         autoBrightnessInfo(),
-        h('p', { class: 'note' }, 'At the bright level the clock shows the full Display brightness; at the dark level, the share under In the dark. Learning starts 24 hours after a restart.'))),
+        h('p', { class: 'note' }, 'At the bright level the clock shows the full Display brightness; at the dark level, the share under In the dark. Levels you set work at once (0 = not set). Learning first watches the light for 24 hours after a restart, then moves both levels slowly, also ones you set.'))),
       card('Schedule', 'every day, loads a preset at a time', ...scheduleRows()),
       card('Clock', 'clock-wide, not in presets',
         h('div', { class: 'grid' },

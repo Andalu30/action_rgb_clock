@@ -2848,7 +2848,7 @@ class LightLearner {
     return hours_ >= FIRST_HOURS;
   }
 
-  /// Move both points a little towards the light seen.
+  /// Move both points a little towards the light seen; one not set yet (0) goes there at once.
   void step(float &dark, float &bright) const {
     const float seen_dark = level_at_(0.05f);
     const float seen_bright = std::min(HIGHEST, std::max(level_at_(0.90f), seen_dark * MIN_RATIO));
@@ -2860,7 +2860,7 @@ class LightLearner {
 
  protected:
   static float width_() { return std::log(HIGHEST / LOWEST) / BINS; }
-  static float towards_(float from, float to) { return from * std::pow(to / from, STEP); }
+  static float towards_(float from, float to) { return from > 0 ? from * std::pow(to / from, STEP) : to; }
   float level_at_(float share) const {
     float total = 0;
     for (float w : weight_)
