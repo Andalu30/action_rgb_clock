@@ -79,7 +79,7 @@ Clean: [photos/pcb-back.jpg](photos/pcb-back.jpg)
 - **Buzzer:** small round magnetic buzzer, polarity marked. Passive, loudest around 4.15 kHz ([10](../docs/10-buzzer.md)).
 - **Battery:** silkscreen says "AAA SIZE 1.5V", but the `+` contact and the `−` spring are ~9 cm apart. That's **2× AAA in series (3 V)**, matching Action's listing. A single 1.5 V cell couldn't run the MCU anyway (2.2 V min).
 - **Y1:** cylindrical watch crystal, almost certainly **32.768 kHz** → the MCU keeps time itself (no RTC chip).
-- **RT (NTC thermistor):** on long legs, routed into a pocket in the case corner, away from LED heat.
+- **RT (NTC thermistor):** on long legs, routed into a pocket in the case corner, away from LED heat. `E3`, on the front, is directly across its legs: [13](../docs/13-temperature.md).
 - **USB-C power board:** top right.
 
 ### USB-C power board ("precarious")
@@ -122,7 +122,7 @@ The order was first published by [ThinkPadNL][prior] ([02](../docs/02-prior-art.
 | Peripheral | Found | Part | MCU pin | ESP plan |
 |---|---|---|---|---|
 | LEDs (4 chains) | ✅ | WS2812-compatible 5050 | via R6/R1/R2/R11 | done: 2 data lines. C3: R6 + R1 (jumper) on `i2s_clockless_led_strip`, R2 + R11 (jumper) on `esp32_rmt_led_strip` ([08](../docs/08-led-flicker.md)). ESP8266: `neopixelbus` (DMA, UART1) |
-| Temperature | ✅ | NTC `RT` | ? (ADC) | `adc` + `resistance` + `ntc` (need the divider resistor value) |
+| Temperature | ✅ | NTC `RT`, probably 100 kΩ | not traced | on the C3: 3.3 V → `RT` → GPIO1 with the chip's own pull-down, `adc` ([13](../docs/13-temperature.md)) |
 | Light sensor | ✅ | `CDS` SMD sensor, with R3 (1 MΩ) to GND | not traced | on the C3: GPIO3 → R3, `adc`, auto brightness ([11](../docs/11-light-sensor.md)) |
 | IR receiver | ✅ | 3-pin module | not traced | done on the C3: GPIO4 → its left leg, `remote_receiver`; the original remote works ([12](../docs/12-remote.md)) |
 | Buttons ×4 | ✅ | tact switches | ? | `binary_sensor` |
@@ -130,6 +130,6 @@ The order was first published by [ThinkPadNL][prior] ([02](../docs/02-prior-art.
 | RTC | ✅ | Y1 32.768 kHz on MCU | IOB0/IOB1? | not needed (NTP) |
 | Battery | ✅ | 2× AAA | via D2? | out of scope |
 
-**Next:** the NTC and the buttons. The buzzer, the light sensor and the IR receiver were wired at their own parts, without tracing the MCU pins; try the same. Check the voltage before connecting anything to the ESP (3.3 V at most), and measure the NTC (resistance at room temperature) and its divider resistor.
+**Next:** the buttons, if wanted. The other parts were wired at their own parts, without tracing the MCU pins; try the same. Check the voltage before connecting anything to the ESP (3.3 V at most).
 
 [prior]: https://github.com/ThinkPadNL/ActionLEDClock
