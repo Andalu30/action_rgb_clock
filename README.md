@@ -141,7 +141,7 @@ tools/
 - [ ] Second unit (ESP8266, D1 mini): wire, flash, test presets across power cuts and OTA, heap and loop time
 - [ ] Test: Bluetooth proxy on the C3 clock only (`esp32_ble_tracker` + `bluetooth_proxy`, passive scanning first; the ESP8266 has no BLE). Re-run the [08](docs/08-led-flicker.md) flicker check watching chain B (the rows, still on RMT), watch free heap and loop time for a day, check RAM and flash headroom. Chain B already has all the RMT memory the IR receiver leaves (144 symbols), so if the rows glitch: the proxy behind a switch
 - [ ] Light sensor: calibrate once the clock hangs in its place, then try learning ([steps](docs/11-light-sensor.md#when-the-clock-hangs-in-its-place))
-- [ ] Buzzer: some noise heard from it when it should be quiet (2026-12-30), cause not known yet
+- [x] Buzzer: clicks and buzzing when it should be quiet: a bad connection on its wire ([10](docs/10-buzzer.md#clicks-and-buzzing-a-bad-connection))
 - [x] Temperature sensor: wired and on the display ([13](docs/13-temperature.md))
 - [ ] Temperature sensor: [calibrate](docs/13-temperature.md#calibrate) with the case closed, then watch it for a day
 - [ ] Buttons: trace and wire them, if wanted (the remote does the same)
