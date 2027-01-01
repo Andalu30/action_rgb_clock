@@ -82,7 +82,7 @@ One small file per clock; everything else is shared. For an ESP32-C3:
 ```sh
 cd firmware/esphome
 python3 -m venv ../../.venv && . ../../.venv/bin/activate   # once (git-ignored)
-pip install -r requirements.txt          # ESPHome, the tested version (2026.11.1)
+pip install -r requirements.txt          # ESPHome, the tested version (2026.12.3)
 cp secrets.yaml.example secrets.yaml     # set fallback_password and ota_password (git-ignored)
 cp action-rgb-clock-example.yaml action-rgb-clock-kitchen.yaml            # your clock: change the three names in it
 esphome run action-rgb-clock-kitchen.yaml --device /dev/ttyACM0   # first time, over USB
@@ -158,7 +158,7 @@ tools/
 - [ ] **Fix the LED order inside big-digit segments.** The vertical rainbow (visible now that the flicker is gone) shows some LEDs out of place: the 28 big-digit segments have 2 LEDs each, and the position map assumes the first LED of each pair is the top one (left in a, d, g). That was never checked; the [LED map](docs/06-led-conversion.md#the-led-chains) check only confirmed which segment each LED is in. Plan: a test pattern lighting each pair's first LED red and second blue (red should be top/left everywhere), one look at the clock, then swap the reversed pairs in `ledclock.h` (`HOUR_TENS` … `MIN_ONES`) **and** `editor.js` (`BIG`), which share the mistake, so the editor preview can't show it. Only effect positions and the preview change; digits, Roll and Fade light both LEDs together
 - [x] Second clock, on an ESP32-C3 too (the example file with its own names): wired and running since 2027-01-01, Wi-Fi chosen on its hotspot. Its remote doesn't work: the wire to the IR receiver makes no contact ([our build](docs/our-build.md#the-second-clock))
 - [x] One small file per clock on top of a shared board file: runs on both clocks since 2027-01-01, under their new names, with all settings kept
-- [ ] Bump `requirements.txt` to ESPHome 2026.12.3, which both clocks already run (installed from the dashboard, settings kept)
+- [x] ESPHome 2026.12.3: both clocks run it since 2027-01-01, settings kept
 - [ ] Follow "A new clock" from an erased ESP
 - [ ] Second clock: confirm all LEDs, calibrate its temperature and auto brightness, try its buzzer
 - [ ] ESP8266 (D1 mini), if a clock gets one: wire, flash, test presets across power cuts and OTA, heap and loop time

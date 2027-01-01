@@ -2,7 +2,7 @@
 
 How to put a clock on the ESPHome dashboard (now called Device Builder), so it can be built and updated from there or from Home Assistant. Optional: flashing from this repo works without it.
 
-**Status (2027-01-01):** both our clocks are on our dashboard (Device Builder 1.30.2, ESPHome 2026.12.3) in this layout. Both were built and installed from it, over Wi-Fi, and run on 2026.12.3 since. This repo is still built and checked with ESPHome 2026.11.1.
+**Status (2027-01-01):** both our clocks are on our dashboard (Device Builder 1.30.2, ESPHome 2026.12.3) in this layout. Both were built and installed from it, over Wi-Fi, and run on 2026.12.3 since. This repo is built and checked with the same ESPHome version.
 
 ## In short
 
@@ -66,7 +66,7 @@ If validation fails, put all the old files back, not just one: they belong toget
 
 **Coming from the old single `ledclock.yaml`:** replace it with the clock file, and add your edits to that. Its old blocks (`wifi:`, `api:` …) have moved to `action_rgb_clock/`, so don't merge the two. Once the new one validates, the `ledclock.h` and `editor.js` at the top level are no longer used and can be deleted.
 
-**When the dashboard's ESPHome is newer than this repo's:** 2026.12.3 stores each setting under a new key. It copies the old value over at the first start. On both our clocks the settings and presets were still there after the update from 2026.11.1. Going back is another matter: the older version reads the old keys, so settings changed since would return to what they were (read in the code, not tested). Snapshot your settings before the first Install.
+**Coming from ESPHome 2026.11 or older:** 2026.12 stores each setting under a new key. It copies the old value over at the first start. On both our clocks the settings and presets were still there after the update from 2026.11.1. Going back is another matter: the older version reads the old keys, so settings changed since would return to what they were (read in the code, not tested). Snapshot your settings before the first Install.
 
 ## With a script
 

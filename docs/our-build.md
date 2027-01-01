@@ -8,7 +8,7 @@ What happened converting *our* unit, kept apart from the research (01–05) and 
 |---|---|
 | Clock | order no. PODK1085520, PCB EM3244 VER:1.2 (2026.01.29) |
 | Board | ESP32-C3 "Super Mini" (C3FH4, 4 MB flash, native USB): on hand, not chosen. An ESP32-S3 would have saved the jumpers. |
-| ESPHome | 2026.11.1, ESP-IDF; clock file [`action-rgb-clock.yaml`](../firmware/esphome/action-rgb-clock.yaml) (node `action-rgb-clock`, until 2027-01 `ledclock`) |
+| ESPHome | 2026.12.3 (2026.11.1 until 2027-01-01), ESP-IDF; clock file [`action-rgb-clock.yaml`](../firmware/esphome/action-rgb-clock.yaml) (node `action-rgb-clock`, until 2027-01 `ledclock`) |
 
 ## Quirks of this unit
 

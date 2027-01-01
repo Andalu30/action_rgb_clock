@@ -15,7 +15,7 @@ Usage (from the repo root, ESPHome installed):
   tools/saved_settings.py ... --markdown     # the table for docs/09-saved-settings.md
 Exit status 1: the ESP8266 store would overflow (or the generated code wasn't found).
 
-Sizes (ESPHome 2026.11, from its sources): each saved value takes its size rounded up to
+Sizes (ESPHome 2026.12, from its sources): each saved value takes its size rounded up to
 4-byte words, plus one checksum word.
 """
 import argparse
@@ -62,7 +62,7 @@ def node_name(yaml):
 def scan(main_cpp, defines):
     """Saved values in setup order of appearance: (kind, id, entity name, bytes)."""
     src = main_cpp.read_text()
-    names = dict(re.findall(r'App\.register_\w+\((\w+), ESPHOME_PSTR\("([^"]*)"\)', src))
+    names = dict(re.findall(r'Application::configure_\w+\((\w+), ESPHOME_PSTR\("([^"]*)"\)', src))
     rows = []
 
     def add(kind, ident, nbytes=None):
