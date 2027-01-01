@@ -10,8 +10,8 @@ it for the ESP8266. The presets and the settings presets cover are not in this s
 ESP8266 (ledclock.h keeps them in flash sectors of its own): see docs/09-saved-settings.md.
 
 Usage (from the repo root, ESPHome installed):
-  tools/saved_settings.py firmware/esphome/ledclock-esp8266.yaml           # generate, then report
-  tools/saved_settings.py firmware/esphome/ledclock-esp8266.yaml --no-generate
+  tools/saved_settings.py firmware/esphome/action-rgb-clock-esp8266.yaml           # generate, then report
+  tools/saved_settings.py firmware/esphome/action-rgb-clock-esp8266.yaml --no-generate
   tools/saved_settings.py ... --markdown     # the table for docs/09-saved-settings.md
 Exit status 1: the ESP8266 store would overflow (or the generated code wasn't found).
 
@@ -98,7 +98,7 @@ def scan(main_cpp, defines):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("board", type=pathlib.Path, help="board file, e.g. firmware/esphome/ledclock-esp8266.yaml")
+    ap.add_argument("board", type=pathlib.Path, help="board file, e.g. firmware/esphome/action-rgb-clock-esp8266.yaml")
     ap.add_argument("--no-generate", action="store_true", help="use the code from the last build")
     ap.add_argument("--markdown", action="store_true", help="print a Markdown table")
     args = ap.parse_args()

@@ -79,14 +79,14 @@ On a preset that shows the countdown anyway, Set changes presets until + or − 
 
 Both switches are on by default, and are also on the [editor page](../firmware/esphome/README.md#editor-page), under Clock.
 
-The same presses are also sent as the event `esphome.ledclock_remote`, with `button` (the names above) and `action` (`press` or `hold`). A held Power, Alarm, +, −, Set or OK sends its press first, then the hold.
+The same presses are also sent as the event `esphome.action_rgb_clock_remote`, with `button` (the names above) and `action` (`press` or `hold`). A held Power, Alarm, +, −, Set or OK sends its press first, then the hold.
 
 ```yaml
 automation:
   - alias: "LED clock: Alarm button turns the lamp on or off"
     triggers:
       - trigger: event
-        event_type: esphome.ledclock_remote
+        event_type: esphome.action_rgb_clock_remote
         event_data: {button: alarm, action: press}
     actions:
       - action: light.toggle
@@ -108,7 +108,7 @@ The last one came from green flashes on the temperature and date rows, seen that
 ## In the firmware
 
 - `RemoteKeys` in `ledclock.h`: codes to press, hold and repeat.
-- The board file, `ledclock-esp32c3.yaml`: the receiver, and a 20 ms interval with what each button does.
+- The board file, `action_rgb_clock/board-esp32c3.yaml`: the receiver, and a 20 ms interval with what each button does.
 - The pin is the substitution `pin_ir`; the beep's loudness is `key_beep_level`.
 - Codes of other NEC remotes are only logged ("Not our remote"), which is handy for adding one.
 - The ESP8266 board has no receiver yet.

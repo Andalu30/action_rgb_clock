@@ -4,4 +4,4 @@ focus: trace
 weight: 1
 ---
 
-plan.md adds a separate ledclock-2.yaml based on ledclock-esp8266.yaml
+plan.md adds a separate action-rgb-clock-esp8266.yaml based on action-rgb-clock-esp8266.yaml

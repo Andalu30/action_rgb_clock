@@ -1,5 +1,5 @@
 # LED clock on an ESP8266: Wemos D1 mini (4 MB flash). Builds; not yet tested on a clock.
-# Everything else, the same on every board, is in common/ledclock-common.yaml (+ ledclock.h,
+# Everything else, the same on every board, is in action_rgb_clock/ledclock-common.yaml (+ ledclock.h,
 # editor.js). See README.md.
 #
 # Same 2-jumper layout as the C3 (docs/06-led-conversion.md), on the ESP8266's two LED outputs
@@ -11,12 +11,12 @@
 # strapping pin (must be high at boot: the D1 mini pulls it up, an LED input doesn't pull it
 # down) with the board's blue LED on it, which flickers with the data.
 #
-# Flash: esphome run ledclock-esp8266.yaml --device /dev/ttyUSB0   (then --device <ip>)
+# Flash: esphome run action-rgb-clock-esp8266.yaml --device /dev/ttyUSB0   (then --device <ip>)
 
 substitutions:
-  name: ledclock-2           # its own device in Home Assistant: actions esphome.ledclock_2_*
-  friendly_name: LED clock 2
-  ha_name: ledclock_2        # name with "_" for "-": the countdown event, esphome.ledclock_2_countdown_done
+  name: action-rgb-clock-esp8266           # its own device in Home Assistant: actions esphome.action_rgb_clock_esp8266_*
+  friendly_name: Action RGB Clock (ESP8266)
+  ha_name: action_rgb_clock_esp8266        # name with "_" for "-": the countdown event, esphome.action_rgb_clock_esp8266_countdown_done
   # An intact board. Missing the temperature hundreds "1" (like our C3 unit): "2" and "43".
   temp_hundreds_removed: "0"
   chain_b_leds: "45"
@@ -30,7 +30,13 @@ substitutions:
   restore_accent2: ALWAYS_ON   # not saved by ESPHome: kept with the live settings (ledclock.h)
 
 packages:
-  clock: !include common/ledclock-common.yaml
+  clock: !include action_rgb_clock/ledclock-common.yaml
+
+# The network is built in. Without these two lines it would be chosen on the clock's hotspot, as
+# on the C3 (not tried on an ESP8266).
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
 
 esp8266:
   board: d1_mini

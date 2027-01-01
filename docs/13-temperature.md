@@ -49,7 +49,7 @@ On the web page and the [editor page](../firmware/esphome/README.md#editor-page)
 | **Temperature correction** | Added to what the clock's sensor reads, −20 to +20 °C. Saved |
 | **Room temperature** | The clock's own reading, correction included, whatever the display shows. Sent when it changes by 0.1 °C, at most once a minute |
 
-Home Assistant sends its temperature with `esphome.ledclock_set_temperature`; it counts for 30 minutes. Any other number from Home Assistant can go on an area set to *Value*, with `esphome.ledclock_set_value`, next to the clock's own temperature.
+Home Assistant sends its temperature with `esphome.action_rgb_clock_set_temperature`; it counts for 30 minutes. Any other number from Home Assistant can go on an area set to *Value*, with `esphome.action_rgb_clock_set_value`, next to the clock's own temperature.
 
 The display shows it on any area set to *Temperature*, for example with the *Clock + temperature* preset, in °C or °F (**Temperature unit**). `--` means there is no reading.
 
@@ -63,7 +63,7 @@ The display shows it on any area set to *Temperature*, for example with the *Clo
 ## In the firmware
 
 - `ntc_celsius()` and `shown_temperature()` in `ledclock.h`.
-- The board file, `ledclock-esp32c3.yaml`: the sensor, averaged over 6.4 s and smoothed over about 30 s. The substitutions are `pin_ntc`, `ntc_pulldown`, `ntc_ohm25` and `ntc_beta`.
+- The board file, `action_rgb_clock/board-esp32c3.yaml`: the sensor, averaged over 6.4 s and smoothed over about 30 s. The substitutions are `pin_ntc`, `ntc_pulldown`, `ntc_ohm25` and `ntc_beta`.
 - A loose or shorted wire (below 0.1 V or above 2.6 V) counts as no reading.
 - The ESP8266 board has no sensor and shows Home Assistant's temperature, as before.
 

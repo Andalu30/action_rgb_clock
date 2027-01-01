@@ -1,9 +1,9 @@
 # ESPHome firmware for the Action "RGB Digital Wall Clock": everything that doesn't depend on
 # the board. Not built on its own: a board file pulls it in as a package and adds the platform,
 # the logger and the two LED strips (ids strip_a and strip_b, below):
-#   ../ledclock-esp32c3.yaml   ESP32-C3, I2S + RMT LED drivers (our clock, node "ledclock")
-#   ../ledclock-esp8266.yaml   ESP8266 (Wemos D1 mini), neopixelbus (node "ledclock-2")
-# Build: esphome compile ledclock-esp32c3.yaml (from firmware/esphome/; see README.md).
+#   board-esp32c3.yaml         ESP32-C3, I2S + RMT LED drivers; included by each clock's own file
+#   ../action-rgb-clock-esp8266.yaml   ESP8266 (Wemos D1 mini), neopixelbus (node "action-rgb-clock-esp8266")
+# Build: esphome compile action-rgb-clock-example.yaml (from firmware/esphome/; see README.md).
 #
 # Logical LED chains (the engine in ledclock.h draws two frames, one per chain):
 #   chain A: R6 (hours, PM, weekdays; 36) -> jumper Mon DOUT -> R1 (minutes; 32)
@@ -24,14 +24,14 @@
 #         with a live preview of what the LEDs show (GET /face, only while an editor asks).
 #   Test: Alive check, Colour cycle, Find LED (see docs/06-led-conversion.md).
 # Home Assistant names its actions after the node name (dashes become underscores): for node
-# "ledclock", esphome.ledclock_show_message(message, seconds),
-#   esphome.ledclock_show_text(message, area, seconds, color, blink),
-#   esphome.ledclock_clear_messages(area), esphome.ledclock_set_value(value),
-#   esphome.ledclock_set_temperature(celsius), esphome.ledclock_start_countdown(seconds);
-#   for "ledclock-2", esphome.ledclock_2_show_message and so on.
+# "ledclock", esphome.action_rgb_clock_show_message(message, seconds),
+#   esphome.action_rgb_clock_show_text(message, area, seconds, color, blink),
+#   esphome.action_rgb_clock_clear_messages(area), esphome.action_rgb_clock_set_value(value),
+#   esphome.action_rgb_clock_set_temperature(celsius), esphome.action_rgb_clock_start_countdown(seconds);
+#   for "action-rgb-clock-esp8266", esphome.action_rgb_clock_esp8266_show_message and so on.
 # Home Assistant event when a countdown reaches 0: esphome.${ha_name}_countdown_done.
 
-# Set by the board file: name, friendly_name, ha_name (the node name with "_" for "-": the
+# Set by the clock or board file: name, friendly_name, ha_name (the node name with "_" for "-": the
 # countdown event's name), temp_hundreds_removed and chain_b_leds (LEDs taken off chain B).
 substitutions:
   # Does ESPHome restore the settings a preset holds (layout, behaviour, colour choices, effect,
@@ -51,7 +51,7 @@ esphome:
   name: ${name}
   friendly_name: ${friendly_name}
   includes:
-    - ledclock.h
+    - action_rgb_clock/ledclock.h   # paths here are from the clock file, not from this one
   on_boot:
     priority: -100   # after every component's setup, restored settings included
     then:
@@ -126,11 +126,12 @@ esphome:
           id(g_ready) = true;
 
 wifi:
-  ssid: !secret wifi_ssid
-  password: !secret wifi_password
-  ap:                   # fallback hotspot if Wi-Fi fails
+  # No network here: the clock opens its hotspot, and keeps the one chosen there (under a fixed
+  # key, so also across updates). A clock file can build one in instead: ssid and password.
+  ap:                   # the hotspot: at once without a network, after ~90 s if it isn't found
     ssid: ${name}
     password: !secret fallback_password
+  reboot_timeout: 0s    # default: a restart every 15 min without Wi-Fi, which loses the time
 
 captive_portal:
 
@@ -197,7 +198,10 @@ web_server:
   # The editor page (http://<ip>/#editor): our own script, added to the stock web UI.
   # It uses the entities' REST API and event stream, like the stock UI does, plus GET /face
   # (ledclock::FaceHandler) for its live preview.
-  js_include: editor.js
+  js_include: action_rgb_clock/editor.js
+  # Without a built-in network ESPHome would embed its own page, which leaves js_include out: no
+  # editor. This one loads from the internet.
+  local: false
   sorting_groups:
     - {id: grp_display, name: "Display", sorting_weight: 1}
     - {id: grp_presets, name: "Presets", sorting_weight: 1.5}

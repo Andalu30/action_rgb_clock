@@ -86,7 +86,14 @@ class Dashboard:
             if "error_code" in msg:
                 return None, msg["error_code"], lines
             event = msg.get("event")
-            if isinstance(event, dict):
+            if event == "output":      # Device Builder 1.30: the line is in "data"
+                lines.append(msg.get("data", ""))
+                if stream:
+                    print(lines[-1])
+                continue
+            if event == "result":
+                return msg.get("data"), None, lines
+            if isinstance(event, dict):   # 1.28
                 if "output" in event or event.get("type") == "output":
                     line = event.get("output", event.get("data", ""))
                     lines.append(line)
@@ -177,8 +184,9 @@ def cmd_validate(d, a):
 def cmd_base(_d, a):
     """Find the repo commit whose clock config is closest to a dashboard copy."""
     copy = pathlib.Path(a.dashboard_copy).read_text().splitlines()
-    paths = ["firmware/esphome/ledclock-esp32c3.yaml", "firmware/esphome/ledclock-esp8266.yaml",
-             "firmware/esphome/ledclock.yaml"]
+    paths = ["firmware/esphome/action-rgb-clock.yaml", "firmware/esphome/action-rgb-clock-esp8266.yaml",
+             "firmware/esphome/action-rgb-clock-example.yaml", "firmware/esphome/ledclock.yaml",
+             "firmware/esphome/ledclock-esp32c3.yaml", "firmware/esphome/ledclock-esp8266.yaml"]   # before 2027-01
     log = subprocess.run(["git", "log", "--all", "--format=%h", "--", *paths], capture_output=True,
                          text=True, check=True).stdout.split()
     best = None
