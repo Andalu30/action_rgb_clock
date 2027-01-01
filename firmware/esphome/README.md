@@ -1,6 +1,6 @@
 # ESPHome firmware
 
-ESPHome firmware for the clock, tested with **ESPHome 2026.11.1**. One shared configuration, a file per board, and a small file per clock:
+ESPHome firmware for the clock, tested with **ESPHome 2026.12.3**. One shared configuration, a file per board, and a small file per clock:
 
 | Layer | File | What |
 |---|---|---|
@@ -80,12 +80,12 @@ Our first clock's file used to be `ledclock.yaml`, then `ledclock-esp32c3.yaml` 
 
 **CI** ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)) runs on every pull request and push to `main`: `esphome config` for every clock file, and `esphome compile` for the example, our first clock and the ESP8266, with the version in `requirements.txt` and the example secrets, failing on any compiler warning in `ledclock.h` or the YAML lambdas; plus `node --check editor.js`. To bump ESPHome, change `requirements.txt` and let CI build it. CI also lists each board's RAM and flash use in the run's summary.
 
-Build size with ESPHome 2026.11.1 (as of 2027-01-01, as `esphome compile` reports it):
+Build size with ESPHome 2026.12.3 (as of 2027-01-02, as `esphome compile` reports it):
 
 | Board file | RAM | Flash |
 |---|---:|---:|
-| `action-rgb-clock.yaml` | 131,526 B | 1,162,040 B |
-| `action-rgb-clock-esp8266.yaml` | 54,152 B | 567,864 B |
+| `action-rgb-clock.yaml` | 134,688 B | 1,096,602 B |
+| `action-rgb-clock-esp8266.yaml` | 53,028 B | 553,708 B |
 
 ### Gotchas
 
