@@ -58,4 +58,6 @@ The C3 has 2 RMT TX channels for 4 chains, and ESPHome's maintained `esp32_rmt_l
 
 ## A second clock: ESP8266
 
+*(2027-01-01: the second clock got an ESP32-C3 after all; the ESP8266 version still builds and is still untried. See [our build](our-build.md#the-second-clock).)*
+
 A second unit will most likely get a Wemos D1 mini (ESP8266), so the firmware now builds for both: one shared configuration plus a small file per board ([firmware](../firmware/esphome/README.md)). The jumper layout carries over: the ESP8266 has exactly two hardware LED outputs (I2S DMA on GPIO3, UART1 on GPIO2), so 2 wires + 2 jumpers drive all four chains without bit-banging ([06](06-led-conversion.md#esp8266-wemos-d1-mini)). It costs option B's headroom: one ADC input and few free pins, so the sensors would have to share. Builds; not yet tried on a clock.

@@ -1,6 +1,7 @@
-# LED clock on an ESP32-C3 (our clock: a C3 "Super Mini", 4 MB flash, native USB).
-# Everything else, the same on every board, is in common/ledclock-common.yaml (+ ledclock.h,
-# editor.js). See README.md.
+# The ESP32-C3 board (a C3 "Super Mini", 4 MB flash, native USB): platform, pins, LED drivers,
+# buzzer, sensors, remote. Not built on its own: each clock has a small file of its own that
+# includes this one and sets its names (../action-rgb-clock-example.yaml). What every board shares is in
+# ledclock-common.yaml (+ ledclock.h, editor.js). See ../README.md.
 #
 # LED chains joined in pairs with a jumper each, so 2 data lines drive all 4, with
 # ESPHome's own drivers (no LED driver code of ours): chain A on i2s_clockless_led_strip
@@ -8,16 +9,9 @@
 #   chain A, GPIO10: R6 (hours, PM, weekdays; 36) -> jumper Mon DOUT -> R1 (minutes; 32)
 #   chain B, GPIO5:  R2 (date row; 25)            -> jumper 8B DOUT  -> R11 (temperature; 20)
 # Wiring: docs/06-led-conversion.md.
-#
-# Flash: esphome run ledclock-esp32c3.yaml --device <ip>   (first time: --device /dev/ttyACM0)
-# After an OTA update, leave it powered ~1 min (boot validation) before power-cycling.
 
+# Set by the clock file: name, friendly_name, ha_name. It can override anything below too.
 substitutions:
-  # The node name: keep it, or Home Assistant sees a new device and the saved settings and
-  # presets are gone. Actions: esphome.ledclock_*.
-  name: ledclock
-  friendly_name: LED clock
-  ha_name: ledclock   # name with "_" for "-": the countdown event, esphome.ledclock_countdown_done
   # Avoid strapping pins 2/8/9, GPIO21 (U0TXD, boot log) and GPIO0-4 (the
   # only ADC1 pins: GPIO1 has the thermistor, GPIO3 the light sensor, GPIO4 the IR receiver).
   pin_a: GPIO10     # -> R6 pad, LED side (chain A)
@@ -33,13 +27,12 @@ substitutions:
   ntc_beta: "3950.0f"
   buzzer_hz: "4150.0f"   # where our buzzer is loudest
   key_beep_level: "0.2f"  # the remote's beep: 0.5 = as loud as the alarm
-  # Our unit only (docs/our-build.md): the temperature hundreds "1" (5B, 5C =
-  # R11 #0/#1) is removed, so chain B is 2 LEDs short. Intact board: "0" and "45".
-  temp_hundreds_removed: "2"
-  chain_b_leds: "43"
+  # An intact board. Missing the temperature hundreds "1" (5B and 5C, R11 #0/#1): "2" and "43".
+  temp_hundreds_removed: "0"
+  chain_b_leds: "45"
 
 packages:
-  clock: !include common/ledclock-common.yaml
+  clock: !include ledclock-common.yaml
 
 esp32:
   board: esp32-c3-devkitm-1

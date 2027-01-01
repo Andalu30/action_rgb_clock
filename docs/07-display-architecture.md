@@ -2,7 +2,7 @@
 
 How the firmware decides what every LED shows, why it is built this way, and the rules that keep saved presets valid across updates. Written after an architecture review of the first preset version; the "Review" section records what that version lacked.
 
-Code: [`ledclock.h`](../firmware/esphome/ledclock.h) (engine), [`common/ledclock-common.yaml`](../firmware/esphome/common/ledclock-common.yaml) (entities, the 20 ms loop; the board files add the platform and the LED strips), [`editor.js`](../firmware/esphome/editor.js) (editor page). User-facing description: [firmware README](../firmware/esphome/README.md).
+Code: [`ledclock.h`](../firmware/esphome/action_rgb_clock/ledclock.h) (engine), [`action_rgb_clock/ledclock-common.yaml`](../firmware/esphome/action_rgb_clock/ledclock-common.yaml) (entities, the 20 ms loop; the board files add the platform and the LED strips), [`editor.js`](../firmware/esphome/action_rgb_clock/editor.js) (editor page). User-facing description: [firmware README](../firmware/esphome/README.md).
 
 ## Review of the first preset version
 

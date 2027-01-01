@@ -605,7 +605,7 @@ inline int simulated_ms(int ms) {
 
 // =============================================================== live screen
 
-// What each area can show. Order = order of the options in common/ledclock-common.yaml.
+// What each area can show. Order = order of the options in ledclock-common.yaml.
 // New options go at the end: settings and presets store the position.
 enum BigContent {
   BIG_TIME, BIG_MMSS, BIG_COUNTDOWN, BIG_DATE, BIG_TEMP, BIG_TEXT, BIG_OFF, BIG_ISO,
@@ -2031,7 +2031,7 @@ inline std::vector<PresetData> default_presets() {
   return v;
 }
 
-/// The entities a preset reads and sets; bound once at boot (on_boot in common/ledclock-common.yaml).
+/// The entities a preset reads and sets; bound once at boot (on_boot in ledclock-common.yaml).
 struct Controls {
   esphome::select::Select *preset{}, *big{}, *date{}, *small{}, *colon{}, *dst_icon{}, *effect{};
   esphome::select::Select *anim{}, *alt_big{}, *alt_date{}, *alt_small{}, *hourly{};
@@ -2783,7 +2783,7 @@ inline Zone zone(const char *name, int utc_h, int dst_utc_h, esphome::time::DSTR
 }
 inline Zone zone(const char *name, int utc_h) { return zone(name, utc_h, utc_h, {}, {}); }
 
-/// Same order as the Timezone select in common/ledclock-common.yaml.
+/// Same order as the Timezone select in ledclock-common.yaml.
 inline const Zone &timezone_preset(int i) {
   static const Zone ZONES[] = {
       zone("CET", 1, 2, mwd(3, 5, 0, 2), mwd(10, 5, 0, 3)),     // Madrid, Paris, Berlin

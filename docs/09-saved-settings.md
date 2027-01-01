@@ -31,8 +31,8 @@ Substitutions in the board files decide the ESP8266 column: `restore_layout`, `r
 - **How full:** `tools/saved_settings.py` adds it up from the code ESPHome generates. CI runs it for both boards and fails if the ESP8266 would overflow. The ESP8266's boot log also says it: `ESPHome's saved settings: N of 128 flash words` (not yet seen on a real unit: check that it matches on the first boot).
 
 ```sh
-tools/saved_settings.py firmware/esphome/ledclock-esp8266.yaml              # generates, then lists
-tools/saved_settings.py firmware/esphome/ledclock-esp8266.yaml --markdown   # this table
+tools/saved_settings.py firmware/esphome/action-rgb-clock-esp8266.yaml              # generates, then lists
+tools/saved_settings.py firmware/esphome/action-rgb-clock-esp8266.yaml --markdown   # this table
 ```
 
 ### The ESP8266's ESPHome store (128 words)

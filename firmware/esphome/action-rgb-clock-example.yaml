@@ -1,0 +1,21 @@
+# A clock of your own, on an ESP32-C3 and an intact board. Copy this file, change the three names,
+# and flash it: esphome run <your file>.yaml --device /dev/ttyACM0   (later: --device <ip>)
+# Then join its hotspot (named like the clock; password: fallback_password in secrets.yaml) and
+# choose your Wi-Fi. Step by step: README.md, "A new clock".
+
+substitutions:
+  name: action-rgb-clock-example          # lower case, digits and "-"; different for every clock
+  friendly_name: Action RGB Clock example   # as Home Assistant shows it
+  ha_name: action_rgb_clock_example       # the name again, with "_" for "-"
+  # Missing the temperature hundreds "1"? Then also:
+  # temp_hundreds_removed: "2"
+  # chain_b_leds: "43"
+
+packages:
+  board: !include action_rgb_clock/board-esp32c3.yaml
+
+# To build your Wi-Fi in instead of choosing it on the hotspot (wifi_ssid, wifi_password in
+# secrets.yaml):
+# wifi:
+#   ssid: !secret wifi_ssid
+#   password: !secret wifi_password

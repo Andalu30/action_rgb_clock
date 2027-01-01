@@ -18,13 +18,13 @@ permissions:
 
 jobs:
   firmware:
-    name: Firmware compiles (${{ matrix.board }})
+    name: Firmware compiles (${{ matrix.clock }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        board: [esp32c3, esp8266]   # firmware/esphome/ledclock-<board>.yaml
+        clock: [action-rgb-clock-example, action-rgb-clock, action-rgb-clock-esp8266]   # firmware/esphome/<clock>.yaml
     defaults:
       run:
         working-directory: firmware/esphome
@@ -46,20 +46,25 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/esphome
-          key: esphome-${{ matrix.board }}-${{ runner.os }}-${{ hashFiles('firmware/esphome/requirements.txt') }}
+          key: esphome-${{ matrix.clock }}-${{ runner.os }}-${{ hashFiles('firmware/esphome/requirements.txt') }}
 
       # The example values compile fine; a build made with them can't join Wi-Fi, so CI
       # publishes no firmware.
       - name: Placeholder secrets
         run: cp secrets.yaml.example secrets.yaml
 
-      - name: Validate the configuration
-        run: esphome config ledclock-${{ matrix.board }}.yaml
+      # Every clock file, also the ones not compiled (they differ from the example in names only)
+      - name: Validate the configurations
+        run: |
+          for f in action-rgb-clock*.yaml; do
+            echo "== $f"
+            esphome config "$f" > config.txt 2>&1 || { tail -40 config.txt; exit 1; }
+          done
 
       - name: Compile
         run: |
           set -o pipefail
-          esphome compile ledclock-${{ matrix.board }}.yaml 2>&1 | tee compile.log
+          esphome compile ${{ matrix.clock }}.yaml 2>&1 | tee compile.log
 
       # main.cpp holds the YAML lambdas; ledclock.h is the engine (the paths in the log differ
       # per toolchain, so only the file name is matched)
@@ -69,7 +74,7 @@ jobs:
             echo "::error::Compiler warnings in ledclock.h or the YAML lambdas (listed above)"
             exit 1
           fi
-          echo "### ${{ matrix.board }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "### ${{ matrix.clock }}" >> "$GITHUB_STEP_SUMMARY"
           grep -E "^(RAM|Flash):" compile.log >> "$GITHUB_STEP_SUMMARY" || true
 
       # ESP8266: ESPHome's saved settings share 128 words and an overflow is silent (ESPHome's
@@ -77,7 +82,7 @@ jobs:
       - name: Saved settings fit
         run: |
           set -o pipefail
-          python ../../tools/saved_settings.py ledclock-${{ matrix.board }}.yaml --no-generate | tee settings.txt
+          python ../../tools/saved_settings.py ${{ matrix.clock }}.yaml --no-generate | tee settings.txt
           tail -1 settings.txt >> "$GITHUB_STEP_SUMMARY"
 
   editor:
@@ -89,4 +94,4 @@ jobs:
       - name: Syntax check (Node, preinstalled on the runner)
         run: |
           node --version
-          node --check firmware/esphome/editor.js
+          node --check firmware/esphome/action_rgb_clock/editor.js

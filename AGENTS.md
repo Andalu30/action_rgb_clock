@@ -13,13 +13,15 @@ ESPHome firmware and a write-up for the **Action "RGB Digital Wall Clock"** (113
 
 | Path | What |
 |---|---|
-| `firmware/esphome/ledclock-esp32c3.yaml` | Board file, **our clock**: ESP32-C3, node `ledclock`. Platform, logger, pins, LED drivers |
-| `firmware/esphome/ledclock-esp8266.yaml` | Board file, the second clock: Wemos D1 mini, node `ledclock-2`. Not yet run on a clock |
-| `firmware/esphome/common/ledclock-common.yaml` | Everything board-independent: entities, Home Assistant actions, the 20 ms display loop |
-| `firmware/esphome/ledclock.h` | Display engine: LED map, font, layers, effects, presets, ESP8266 flash store |
-| `firmware/esphome/editor.js` | The editor page the clock serves (`web_server: js_include`) |
+| `firmware/esphome/action-rgb-clock-example.yaml` | The clock file to copy for a new clock: names only, Wi-Fi chosen on the hotspot |
+| `firmware/esphome/action-rgb-clock.yaml` | **Our first clock**, node `action-rgb-clock`: names, two LEDs missing, Wi-Fi built in |
+| `firmware/esphome/action_rgb_clock/board-esp32c3.yaml` | The ESP32-C3 board, included by the two above: platform, logger, pins, LED drivers, buzzer, sensors, remote |
+| `firmware/esphome/action-rgb-clock-esp8266.yaml` | Board and clock in one: Wemos D1 mini, node `action-rgb-clock-esp8266`. Not yet run on a clock |
+| `firmware/esphome/action_rgb_clock/ledclock-common.yaml` | Everything board-independent: entities, Home Assistant actions, the 20 ms display loop |
+| `firmware/esphome/action_rgb_clock/ledclock.h` | Display engine: LED map, font, layers, effects, presets, ESP8266 flash store |
+| `firmware/esphome/action_rgb_clock/editor.js` | The editor page the clock serves (`web_server: js_include`) |
 | `firmware/esphome/requirements.txt` | The ESPHome version everything is built and tested with |
-| `docs/01`–`13`, `docs/our-build.md` | Research, the conversion guide, display architecture, the flicker investigation, what is saved where, the buzzer, the light sensor, the remote, the temperature sensor, our unit's history |
+| `docs/01`–`14`, `docs/our-build.md` | Research, the conversion guide, display architecture, the flicker investigation, what is saved where, the buzzer, the light sensor, the remote, the temperature sensor, the ESPHome dashboard, our units' history |
 | `tools/saved_settings.py` | Adds up what a board saves in ESPHome's store; the ESP8266's 128 words overflow silently ([docs/09](docs/09-saved-settings.md)) |
 | `tools/light_leak.py` | Measures how much of the clock's own light reaches its light sensor ([docs/11](docs/11-light-sensor.md)) |
 | `hardware/README.md` | Reference sheet: PCB, LED map, peripherals |
@@ -33,28 +35,30 @@ python3 -m venv .venv && . .venv/bin/activate     # once, at the repo root (git-
 pip install -r firmware/esphome/requirements.txt
 cd firmware/esphome
 cp secrets.yaml.example secrets.yaml              # only if missing: placeholders compile fine
-esphome config ledclock-esp32c3.yaml
-esphome compile ledclock-esp32c3.yaml             # and ledclock-esp8266.yaml
-node --check editor.js
-python ../../tools/saved_settings.py ledclock-esp8266.yaml --no-generate   # after a compile
+esphome config action-rgb-clock-example.yaml              # and every other action-rgb-clock*.yaml
+esphome compile action-rgb-clock-example.yaml             # and action-rgb-clock.yaml, action-rgb-clock-esp8266.yaml
+node --check action_rgb_clock/editor.js
+python ../../tools/saved_settings.py action-rgb-clock-esp8266.yaml --no-generate   # after a compile
 ```
 
-**Done means CI would pass:** both board files compile, the ESP8266's saved settings fit (`tools/saved_settings.py`; run it whenever you add or remove a saved setting), and `grep -E "(src/main\.cpp|ledclock\.h):[0-9]+:[0-9]+: warning:"` on the compile log finds nothing (the YAML lambdas end up in `main.cpp`). Report RAM and flash for a firmware change (with the temperature sensor: C3 131,446 B RAM, 1,161,202 B flash; ESP8266 54,016 B / 567,288 B; CI lists them in each run's summary).
+**Done means CI would pass:** every `action-rgb-clock*.yaml` validates, the example, `action-rgb-clock.yaml` and `action-rgb-clock-esp8266.yaml` compile, the ESP8266's saved settings fit (`tools/saved_settings.py`; run it whenever you add or remove a saved setting), and `grep -E "(src/main\.cpp|ledclock\.h):[0-9]+:[0-9]+: warning:"` on the compile log finds nothing (the YAML lambdas end up in `main.cpp`). Report RAM and flash for a firmware change (2027-01-01: C3 131,526 B RAM, 1,162,040 B flash; ESP8266 54,152 B / 567,864 B; CI lists them in each run's summary).
 
 ## Rules that protect the clock and the user
 
 - **Flashing is the user's call.** Ask before any `esphome run`/`upload` to a real device, naming the branch and the host. Use the [flash-and-verify skill](.claude/skills/clock-flash-verify/SKILL.md): it snapshots settings, watches the boot and compares after.
-- **Keep the C3's node name `ledclock` and its entity names.** A renamed node is a new device to Home Assistant. A renamed entity loses its saved value: ESPHome keys each restored setting by the hash of the entity's object ID (its sanitised name). Presets are keyed separately by `ledclock.h` (`fnv1_hash("ledclock_presets_v2")` + slot): don't change that string unless you migrate them. To check a change, compare the entity lines of the generated `main.cpp` (`.esphome/build/ledclock/src/main.cpp`) before and after: `App.register_select(sel_preset, ESPHOME_PSTR("Preset"), 2499850072UL, …)` carries the name and, as the number, the object-ID hash that keys its saved value (`grep -o 'register_[a-z_]*([a-z_]*, ESPHOME_PSTR("[^"]*"), [0-9]*' main.cpp`).
-- **Bumping ESPHome** (`requirements.txt`): ESPHome marks the object-ID preference hash as deprecated, "removed in 2027.1.0". A version that changes how keys are made would reset every restored setting on the clock (not the presets). Read the release notes for preference/migration changes, and verify on the clock with the flash-and-verify skill before merging a bump.
+- **Don't rename entities, or a clock in passing.** Home Assistant keeps a renamed clock (it goes by the hardware address), but its actions and events carry the node name, so automations break. A renamed entity loses its saved value: ESPHome keys each restored setting by the hash of the entity's object ID (its sanitised name). Presets are keyed separately by `ledclock.h` (`fnv1_hash("ledclock_presets_v2")` + slot): don't change that string unless you migrate them. To check a change, compare the entity lines of the generated `main.cpp` (`.esphome/build/<node>/src/main.cpp`) before and after: `App.register_select(sel_preset, ESPHOME_PSTR("Preset"), 2499850072UL, …)` carries the name and, as the number, the object-ID hash that keys its saved value (`grep -o 'register_[a-z_]*([a-z_]*, ESPHOME_PSTR("[^"]*"), [0-9]*' main.cpp`).
+- **Bumping ESPHome** (`requirements.txt`): ESPHome marks the object-ID preference hash as deprecated, "removed in 2027.1.0". A version that changes how keys are made would reset every restored setting on the clock (not the presets). Read the release notes for preference/migration changes, and verify on the clock with the flash-and-verify skill before merging a bump. **Our clocks run 2026.12.3** since 2027-01-01 (installed from the dashboard), which already uses new keys and copied the old values over; `requirements.txt` is still 2026.11.1. Don't flash them with 2026.11.1: it would read the old keys, with the values from before the update.
+- **Keep the first clock's built-in Wi-Fi** (`wifi:` in `action-rgb-clock.yaml`). Without it, the next update takes the clock off the network until someone joins its hotspot.
 - **Secrets:** the real `firmware/esphome/secrets.yaml` lives only in the user's main checkout. Never print it, commit it, or copy it into a tracked path. Build for flashing in a scratch copy outside the repo.
 - **OTA rollback (C3):** after an OTA update the clock must stay powered until the log says `Boot seems successful` (~1 minute), or it rolls back silently.
 - **Don't flood the clock's web server.** ~47 requests a second resets it by task watchdog on every firmware ([docs/08](docs/08-led-flicker.md#side-finding-a-flood-of-web-requests-resets-the-clock)). Load tests: 1–2 loops, short runs, and stop them when done.
 - **No custom LED drivers.** Use ESPHome's maintained ones. A custom driver turned a missing ground into a week of plausible software theories ([our build](docs/our-build.md)).
+- **Only the first clock's file is in the repo.** Other clocks' files, and their names, stay out of it, docs and commit messages included.
 - **Hosts and URLs** come from the user or `.claude/clock.local.env` (git-ignored). Don't commit IPs.
 
 ## Hardware facts you'll need
 
-| | ESP32-C3 (our clock) | ESP8266 (second unit) |
+| | ESP32-C3 (our clocks) | ESP8266 |
 |---|---|---|
 | Chain A: R6 → jumper → R1, 68 LEDs | GPIO10, `i2s_clockless_led_strip` (I2S + DMA) | GPIO3, `neopixelbus` DMA |
 | Chain B: R2 → jumper → R11, 45 LEDs (43 on our unit) | GPIO5, `esp32_rmt_led_strip`, `rmt_symbols: 144` | GPIO2, `neopixelbus` UART1 |
@@ -75,6 +79,6 @@ python ../../tools/saved_settings.py ledclock-esp8266.yaml --no-generate   # aft
 ## Conventions
 
 - **Docs:** British spelling (colour, behaviour, licence), short direct sentences, tables for reference data, relative links. Numbered docs are `docs/NN-name.md` with `# NN — Title`. Say what was **tested on the clock** versus inferred from code; record test results with the date. History (`our-build.md`, test logs) is kept as history: add a dated note rather than rewriting it.
-- **Firmware:** new settings go at the end of select option lists and into `PresetData`'s spare bytes (0 = the old meaning), so saved presets survive updates. Board-specific things go in board files, never in the common file.
+- **Firmware:** new settings go at the end of select option lists and into `PresetData`'s spare bytes (0 = the old meaning), so saved presets survive updates. Board-specific things go in board files, never in the common file; what is special about one clock goes in its clock file.
 - **Open work** lives in README "Plan". Add to it rather than to a separate TODO file.
 - **Git:** work on a branch, never on `main`; PRs are squash-merged. One concern per branch where possible (the owner reviews and merges them separately). Commits written with an AI end with a `Co-Authored-By:` line naming the model.

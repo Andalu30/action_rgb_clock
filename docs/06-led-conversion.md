@@ -14,7 +14,7 @@ The short path from the stock clock to an ESP32 (or an ESP8266) driving all 113 
 - WS2812-compatible 5050 LEDs, GRB order, 5 V. Big digits have 2 LEDs per segment, small digits 1.
 - The MCU drives each chain through its series resistor (R6/R1/R2/R11, in a row next to the MCU).
 - **J7** and **J6** are 0 Ω links in the R1 and R11 data lines, right before the first LED.
-- The full LED map is in [`ledclock.h`](../firmware/esphome/ledclock.h). It matches [ThinkPadNL's](02-prior-art.md) except the **hour-tens segments e/f, which are swapped** in his (25–26 = top left, 27–28 = bottom left).
+- The full LED map is in [`ledclock.h`](../firmware/esphome/action_rgb_clock/ledclock.h). It matches [ThinkPadNL's](02-prior-art.md) except the **hour-tens segments e/f, which are swapped** in his (25–26 = top left, 27–28 = bottom left).
 - That check confirmed which segment each LED is in. **Not checked yet:** which of a big-digit segment's 2 LEDs is the top one (left in a, d and g). The firmware assumes the first; the vertical rainbow suggests some pairs are reversed. Only effect positions and the editor preview depend on it; the fix is in the README's [Plan](../README.md#plan).
 
 ## Choose the wiring
@@ -23,9 +23,9 @@ Use a hardware LED output per data line, with ESPHome's maintained drivers: on a
 
 | Board | Hardware LED outputs | Wiring | Firmware |
 |---|---:|---|---|
-| ESP32-C3 (what we used) | 2 RMT TX + 1 I2S | 2 data wires + **2 jumpers** joining the chains in pairs | `ledclock-esp32c3.yaml`: chain A on I2S, chain B on RMT ([08](08-led-flicker.md)) |
+| ESP32-C3 (what we used) | 2 RMT TX + 1 I2S | 2 data wires + **2 jumpers** joining the chains in pairs | `action_rgb_clock/board-esp32c3.yaml`: chain A on I2S, chain B on RMT ([08](08-led-flicker.md)) |
 | ESP32-S3 / classic ESP32 | 4 / 8 RMT TX | 4 data wires, one per chain, no jumpers | a board file of your own with four strips, and four `show` lines in the common file ([as below](#without-jumpers-4-wires)); the S3 can use RMT DMA (`use_dma`) |
-| ESP8266 (Wemos D1 mini) | 2 (I2S DMA on GPIO3, UART1 on GPIO2) | 2 data wires + **2 jumpers**, as on the C3 ([below](#esp8266-wemos-d1-mini)) | `ledclock-esp8266.yaml` (builds; not yet tried on a clock) |
+| ESP8266 (Wemos D1 mini) | 2 (I2S DMA on GPIO3, UART1 on GPIO2) | 2 data wires + **2 jumpers**, as on the C3 ([below](#esp8266-wemos-d1-mini)) | `action-rgb-clock-esp8266.yaml` (builds; not yet tried on a clock) |
 
 On the C3, **don't put both chains on RMT with small buffers**: the RMT driver refills its buffer from an interrupt, and with 48 symbols that is one interrupt per LED, 33.6 µs to answer. Under Wi-Fi load the answer comes late and the LEDs flicker, mostly green. Tested on our clock: [08](08-led-flicker.md). The ESP8266's DMA and UART methods are fed by hardware, not a per-LED interrupt.
 
@@ -53,7 +53,7 @@ Don't try to squeeze 4 chains out of a C3 in software (bit-banging, switching RM
    - **Optional, the buzzer:** ESP GPIO7 → R9, the end away from Q3 ([10](10-buzzer.md)).
    - **Optional, the light sensor:** ESP32-C3 GPIO3 → R3, the end at the sensor; clean the flux off afterwards ([11](11-light-sensor.md)).
 5. **Check before power:** each jumper beeps end to end; no beep between neighbouring LED pads; 5 V and GND not shorted.
-6. **Flash** the [firmware](../firmware/esphome/README.md) (`ledclock-esp32c3.yaml`). For a first check, set **Mode** to *Test* (pattern *Alive check*): all four rows should count the same seconds. Then raise the brightness step by step.
+6. **Flash** the [firmware](../firmware/esphome/README.md) ([a new clock](../firmware/esphome/README.md#a-new-clock)). For a first check, set **Mode** to *Test* (pattern *Alive check*): all four rows should count the same seconds. Then raise the brightness step by step.
 
 ## ESP8266 (Wemos D1 mini)
 

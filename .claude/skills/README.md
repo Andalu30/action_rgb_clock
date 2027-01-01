@@ -5,7 +5,7 @@ Skills for AI agents (Claude Code loads them from here automatically; other agen
 | Skill | What | Status |
 |---|---|---|
 | [`clock-flash-verify`](clock-flash-verify/SKILL.md) | Build a ref with the real secrets in a scratch copy, OTA-flash it, watch the boot, compare settings before/after, watch normal running, decode crashes | Draft, iteration 1 of dry-run tests done (2026-12-22): scripts tested against the clock read-only and on that day's logs; never used for a real flash yet |
-| [`clock-dashboard-upload`](clock-dashboard-upload/SKILL.md) | Bring the ESPHome Device Builder's copy of the config up to the repo's, keeping its local edits (3-way merge), upload, validate | Draft, iteration 1 of dry-run tests done (2026-12-22): client tested offline only; the websocket API is undocumented, and the `common/` path untested on a real server |
+| [`clock-dashboard-upload`](clock-dashboard-upload/SKILL.md) | Bring the ESPHome Device Builder's copy of the config up to the repo's, keeping its local edits (3-way merge), upload, validate | Draft, iteration 1 of dry-run tests done (2026-12-22): client tested offline only; the websocket API is undocumented, and the `action_rgb_clock/` path untested on a real server |
 
 ## Proposed, not written yet
 

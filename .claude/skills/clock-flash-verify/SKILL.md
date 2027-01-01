@@ -24,7 +24,7 @@ The real `firmware/esphome/secrets.yaml` exists only in the user's main checkout
    ```bash
    scripts/snapshot.py info <host>      # node, ESPHome version, build time; read-only
    ```
-   - The node must match the board file you'll flash: `ledclock` → `ledclock-esp32c3.yaml`, `ledclock-2` → `ledclock-esp8266.yaml`. ESPHome's OTA doesn't check this.
+   - The node must match the clock file you'll flash: `action-rgb-clock` → `action-rgb-clock.yaml`, `action-rgb-clock-esp8266` → `action-rgb-clock-esp8266.yaml`. Another node name: a clock whose file isn't in this repo; ask for it. ESPHome's OTA doesn't check this.
    - The ESPHome version should equal `firmware/esphome/requirements.txt`. If the new build would change it, stop and say so: a version that changes how settings are keyed resets every restored setting.
    - **The rollback target** is the firmware running now, not "main": find its commit from the build time (`git log --all --before=…`), the last build you flashed, or ask. Local `main` can be stale (fetch first and use `origin/main`), and refs from before the board split have one `ledclock.yaml` instead of the board files. Build the rollback now too, so it's ready.
 
@@ -89,8 +89,8 @@ Decode by hand if needed, with the ELF of the build that crashed:
 
 | Board | ELF | addr2line |
 |---|---|---|
-| ESP32-C3 (ESP-IDF) | `<build-dir>/.esphome/build/ledclock/build/firmware.elf` | `~/.cache/esphome/idf/tools/riscv32-esp-elf/*/riscv32-esp-elf/bin/riscv32-esp-elf-addr2line` |
-| ESP8266 (Arduino) | `<build-dir>/.esphome/build/ledclock-2/.pioenvs/ledclock-2/firmware.elf` | `~/.cache/esphome/arduino8266/toolchains/*/bin/xtensa-lx106-elf-addr2line` |
+| ESP32-C3 (ESP-IDF) | `<build-dir>/.esphome/build/<node>/build/firmware.elf` | `~/.cache/esphome/idf/tools/riscv32-esp-elf/*/riscv32-esp-elf/bin/riscv32-esp-elf-addr2line` |
+| ESP8266 (Arduino) | `<build-dir>/.esphome/build/action-rgb-clock-esp8266/.pioenvs/action-rgb-clock-esp8266/firmware.elf` | `~/.cache/esphome/arduino8266/toolchains/*/bin/xtensa-lx106-elf-addr2line` |
 
 ```bash
 <addr2line> -pfiaC -e <elf> 0x42058DCA 0x4204F970
@@ -107,5 +107,5 @@ Finish with a short table: build (ref, RAM, flash, warnings), boot (drivers, boo
 ## Don'ts, and why
 
 - Don't run load tests here (`curl` loops on `/face`): they reset the clock by watchdog and prove nothing about a normal update. Flicker A/B tests follow docs/08 and are their own job.
-- Don't flash one board's firmware to the other clock, and don't change the C3's `name: ledclock`: Home Assistant would see a new device.
+- Don't flash one board's firmware to the other clock, and don't rename a clock in passing: Home Assistant keeps the device, but its actions and events carry the name, so automations that use them stop working.
 - Don't leave background log watchers or loops running when you finish: stop the ones you started.

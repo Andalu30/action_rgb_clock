@@ -8,7 +8,7 @@ What happened converting *our* unit, kept apart from the research (01–05) and 
 |---|---|
 | Clock | order no. PODK1085520, PCB EM3244 VER:1.2 (2026.01.29) |
 | Board | ESP32-C3 "Super Mini" (C3FH4, 4 MB flash, native USB): on hand, not chosen. An ESP32-S3 would have saved the jumpers. |
-| ESPHome | 2026.11.1, ESP-IDF; board file [`ledclock-esp32c3.yaml`](../firmware/esphome/ledclock-esp32c3.yaml) (node `ledclock`) |
+| ESPHome | 2026.11.1, ESP-IDF; clock file [`action-rgb-clock.yaml`](../firmware/esphome/action-rgb-clock.yaml) (node `action-rgb-clock`, until 2027-01 `ledclock`) |
 
 ## Quirks of this unit
 
@@ -40,6 +40,26 @@ All of these were chasing the missing ground without knowing it.
 - **Change one thing at a time, and test it on the hardware** before the next.
 - A tiny reference firmware with only the stock driver is the best A/B tool there is.
 - **Then read the stock driver's own warnings.** Once the ground was fixed, the residual flicker was the RMT driver's refill interrupt coming late under Wi-Fi load, which ESPHome documents. Calm refresh had been hiding it ([08](08-led-flicker.md)).
+
+## The second clock
+
+Converted on 2027-01-01. Its file is the [example](../firmware/esphome/action-rgb-clock-example.yaml) with its own names. The same PCB version, VER:1.2, and also an ESP32-C3, with an intact board: 45 LEDs on chain B.
+
+| What | State |
+|---|---|
+| Wi-Fi | Chosen on its hotspot. It came back by itself after a power cut and after updates |
+| Settings | Copied from the first clock over the network, with its *Clock* preset. What is in the other presets can't be read that way |
+| Light sensor | Works: 1.2–1.3 V in the room, 0.02–0.04 V covered, at the limit under a torch |
+| Temperature sensor | Believable, not calibrated. It went from 17.1 to 18.4 °C while held, then the recording stopped |
+| **Remote** | **Doesn't work: GPIO4 isn't connected to anything.** With the case closed, a temporary firmware measured the pin: 0 V with the chip's pull-down, 2.88 V with its pull-up, drifting with neither, and no dips with a TV remote. So a broken wire or joint. Left as it is |
+| LEDs, buzzer | Not checked yet |
+
+Worth knowing for the next one:
+
+- **Test the remote and the sensors before closing the case.** We tested the sensors only.
+- **3.3 V and GPIO3 got mixed up** while soldering, and were put right before the test. It did no harm.
+- **After the first flash over USB the ESP sat in its bootloader** (`waiting for download`). esptool's `--after watchdog-reset` started it; unplugging it should too.
+- **The editor was missing at first:** with no network built in, ESPHome serves its own embedded page, which leaves our script out. Hence `local: false` in the common file.
 
 ## Timeline
 

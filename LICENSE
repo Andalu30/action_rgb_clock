@@ -2,7 +2,7 @@ Copyright (c) 2026 Juan Arteaga Carmona
 
 This project uses two licences, split the way ESPHome does it:
 
-- C++ code (.h, .cpp; today firmware/esphome/ledclock.h): the GNU General Public
+- C++ code (.h, .cpp; today firmware/esphome/action_rgb_clock/ledclock.h): the GNU General Public
   License, version 3 (GPL-3.0-only).
 - Everything else (YAML, JavaScript, scripts, documentation, photos): the MIT
   License.

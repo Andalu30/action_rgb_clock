@@ -71,7 +71,7 @@ In both tests, full white read the same as off. In the daylight test the bright 
 
 ## Auto brightness
 
-In the board file, `ledclock-esp32c3.yaml`; the ESP8266 board doesn't have it. All under **Display** on the web page, and on their own card on the [editor page](../firmware/esphome/README.md#editor-page):
+In the board file, `action_rgb_clock/board-esp32c3.yaml`; the ESP8266 board doesn't have it. All under **Display** on the web page, and on their own card on the [editor page](../firmware/esphome/README.md#editor-page):
 
 | Entity | What |
 |---|---|

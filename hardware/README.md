@@ -111,7 +111,7 @@ Clean: [photos/pcb-back.jpg](photos/pcb-back.jpg)
 
 **Not verified yet (2026-12-22):** which of the 2 LEDs in each big-digit segment is the top one (left in a, d and g). The map only says which segment an LED belongs to; the vertical rainbow effect suggests some pairs are reversed. See the [Plan](../README.md#plan).
 
-The order was first published by [ThinkPadNL][prior] ([02](../docs/02-prior-art.md)). Our map is written from scratch in [`firmware/esphome/ledclock.h`](../firmware/esphome/ledclock.h) (his repo has no licence).
+The order was first published by [ThinkPadNL][prior] ([02](../docs/02-prior-art.md)). Our map is written from scratch in [`firmware/esphome/action_rgb_clock/ledclock.h`](../firmware/esphome/action_rgb_clock/ledclock.h) (his repo has no licence).
 
 **ESP wiring (all 4 resistors removed):** GPIO10 → R6 pad, GPIO5 → R2 pad (LED side), jumpers Mon DOUT → R1 data and 8B DOUT → R11 data, plus 5 V and GND: [06](../docs/06-led-conversion.md). On an ESP8266 (D1 mini): GPIO3 (RX) instead of GPIO10 and GPIO2 (D4) instead of GPIO5 ([06](../docs/06-led-conversion.md#esp8266-wemos-d1-mini)).
 

@@ -664,7 +664,7 @@ function build() {
         h('div', { class: 'actions' },
           h('button', { class: 'primary', onclick: () => post(ID.msgShow, 'press') }, 'Show message'),
           h('button', { onclick: () => post(ID.msgClear, 'press') }, 'Clear messages')),
-        h('p', { class: 'note' }, 'For 0 s = until cleared. The Icons area takes icon names: AL1 AL2 PM C F DST M D COLON MON … SUN. From Home Assistant: esphome.<node>_show_text (message, area: big / top / bottom / face / icons, seconds, color: "" / accent / accent2 / #rrggbb / red …, blink) and esphome.<node>_clear_messages; <node> = the node name with _ for - (ledclock, ledclock_2).')),
+        h('p', { class: 'note' }, 'For 0 s = until cleared. The Icons area takes icon names: AL1 AL2 PM C F DST M D COLON MON … SUN. From Home Assistant: esphome.<node>_show_text (message, area: big / top / bottom / face / icons, seconds, color: "" / accent / accent2 / #rrggbb / red …, blink) and esphome.<node>_clear_messages; <node> = the node name with _ for - (action_rgb_clock_kitchen).')),
       card('Sleep', 'every day, the display goes dark for a while; clock-wide, not in presets',
         h('div', { class: 'grid' },
           switchCtl(ID.sleepOn, 'Sleep schedule'), timeCtl(ID.sleepAt, 'Sleep at'), timeCtl(ID.wakeAt, 'Wake at'),

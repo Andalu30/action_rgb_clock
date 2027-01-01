@@ -88,17 +88,17 @@ Below the peak you mostly hear a note's overtones near 4 kHz, not the note. In a
 
 ## In the firmware
 
-All in the board file, `ledclock-esp32c3.yaml` (`ledc` output + `rtttl`). The ESP8266 board has no buzzer support yet.
+All in the board file, `action_rgb_clock/board-esp32c3.yaml` (`ledc` output + `rtttl`). The ESP8266 board has no buzzer support yet.
 
 | What | Where |
 |---|---|
 | Three groups of four beeps when a countdown reaches 0 | Switch **Countdown beep** (on by default, saved); also on the editor page, under Clock |
 | A 30 ms tick for each button of the [remote](12-remote.md) | Switch **Remote beep** (on by default, saved); also on the editor page, under Clock |
-| Any tune, in [RTTTL](https://esphome.io/components/rtttl/) format | Home Assistant action `esphome.ledclock_play_tune` (`tune`) |
+| Any tune, in [RTTTL](https://esphome.io/components/rtttl/) format | Home Assistant action `esphome.action_rgb_clock_play_tune` (`tune`) |
 | The beeps, then a short tune | Button **Buzzer test** (Test); on the editor page, **Test the buzzer** |
 
 ```yaml
-action: esphome.ledclock_play_tune
+action: esphome.action_rgb_clock_play_tune
 data:
   tune: "test:d=8,o=7,b=140:c,d,e,f,g,e,c,e,4g,4c"
 ```
