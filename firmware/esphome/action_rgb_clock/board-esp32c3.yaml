@@ -40,7 +40,7 @@ esp32:
   framework:
     type: esp-idf
     sdkconfig_options:
-      # ESP-IDF's default is 1: the second and third NTP servers were silently ignored.
+      # ESP-IDF's default is 1: any NTP server after the first would be silently ignored.
       CONFIG_LWIP_SNTP_MAX_SERVERS: "3"
       # Keep the RMT refill interrupt running while flash is written (NVS saves, OTA).
       CONFIG_RMT_TX_ISR_CACHE_SAFE: y
