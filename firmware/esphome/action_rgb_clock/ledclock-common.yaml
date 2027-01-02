@@ -236,11 +236,12 @@ time:
             ESP_LOGI("ntp", "Sync %u from %s: corrected %+.1f ms, drift %.1f ppm", (unsigned) w.syncs(),
                      ledclock::ntp_source().c_str(), w.correction_ms(), w.drift_ppm());
           ledclock::ntp_servers().on_sync();   // last: it moves the names ntp_source() reads
-    # The "NTP server" text entity can replace the first one at runtime (the others stay as fallbacks).
-    # The pool's global names return servers near you, wherever that is: no country zone needed.
+    # The "NTP server" text entity can replace the first one at runtime (the other stays as fallback).
+    # The first is this project's own NTP pool zone: it returns servers near you, wherever that is.
+    # It has no numbered names (0.esp-action-clock... doesn't exist), and the pool doesn't want its
+    # general names (0.pool.ntp.org) as a default. Every clock running this firmware can use it.
     servers:
-      - 0.pool.ntp.org
-      - 1.pool.ntp.org
+      - esp-action-clock.pool.ntp.org
       - time.cloudflare.com
 
 globals:
